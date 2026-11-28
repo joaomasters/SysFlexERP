@@ -16,6 +16,8 @@ import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.*;
 
+import com.acougue.security.auditoria.AuditoriaService;
+
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -30,8 +32,9 @@ class InutilizacaoServiceTest {
     private final InutilizacaoRepository repo = mock(InutilizacaoRepository.class);
     private final CredencialCripto cripto = mock(CredencialCripto.class);
     private final ProvedorFiscal provedor = mock(ProvedorFiscal.class);
+    private final AuditoriaService auditoria = mock(AuditoriaService.class);
     private final InutilizacaoService service = new InutilizacaoService(configRepo, documentoRepo, repo, cripto,
-            List.of(provedor), TransactionOperations.withoutTransaction());
+            List.of(provedor), TransactionOperations.withoutTransaction(), auditoria);
     private final ConfiguracaoFiscal config = ConfiguracaoFiscal.builder().id((short) 1).ambiente("HOMOLOGACAO").uf("PR")
             .cnpj("11222333000181").provedor("FOCUS").nfceSerie((short) 1).nfceProximoNumero(11)
             .nfeSerie((short) 1).nfeProximoNumero(1).certificadoCripto("c").certificadoSenhaCripto("s").build();
@@ -107,6 +110,9 @@ class InutilizacaoServiceTest {
         assertThat(r.getStatus()).isEqualTo("HOMOLOGADA");
         assertThat(docs.get(4).getStatus()).isEqualTo("INUTILIZADA");
         assertThat(docs.get(5).getStatus()).isEqualTo("INUTILIZADA");
+        verify(auditoria).registrar(eq("FISCAL"), eq("INUTILIZACAO"),
+                argThat(d -> d.contains("NFC-e série 1 nº 4 a 6") && d.contains("protocolo 141260000000077")
+                        && d.contains(JUSTIFICATIVA)));
     }
 
     @Test

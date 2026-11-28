@@ -7,6 +7,7 @@ import com.acougue.modules.pagamento.CredencialCripto;
 import com.acougue.repository.ConfiguracaoFiscalRepository;
 import com.acougue.repository.DocumentoFiscalRepository;
 import com.acougue.security.ContextoUsuario;
+import com.acougue.security.auditoria.AuditoriaService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -38,16 +39,18 @@ public class InutilizacaoService {
     private final CredencialCripto cripto;
     private final List<ProvedorFiscal> provedores;
     private final TransactionOperations tx;
+    private final AuditoriaService auditoria;
 
     public InutilizacaoService(ConfiguracaoFiscalRepository configRepo, DocumentoFiscalRepository documentoRepo,
                                InutilizacaoRepository repo, CredencialCripto cripto, List<ProvedorFiscal> provedores,
-                               TransactionOperations tx) {
+                               TransactionOperations tx, AuditoriaService auditoria) {
         this.configRepo = configRepo;
         this.documentoRepo = documentoRepo;
         this.repo = repo;
         this.cripto = cripto;
         this.provedores = provedores;
         this.tx = tx;
+        this.auditoria = auditoria;
     }
 
     /** Faixa contínua de números com o mesmo motivo. */
@@ -171,6 +174,7 @@ public class InutilizacaoService {
             Inutilizacao i = repo.findById(prep.id()).orElseThrow();
             if (retorno.isEmpty()) {
                 i.setMensagem(mensagemFalha);
+                auditar(i);
                 return repo.save(i);
             }
             i.setStatus(retorno.get().status());
@@ -184,8 +188,23 @@ public class InutilizacaoService {
                     documentoRepo.save(d);
                 });
             }
+            auditar(i);
             return repo.save(i);
         });
+    }
+
+    /** Quem pediu, qual faixa, com que justificativa e o que a SEFAZ respondeu. */
+    private void auditar(Inutilizacao i) {
+        String faixa = i.getNumeroInicial().equals(i.getNumeroFinal()) ? "nº " + i.getNumeroInicial()
+                : "nº " + i.getNumeroInicial() + " a " + i.getNumeroFinal();
+        String resultado = switch (i.getStatus()) {
+            case "HOMOLOGADA" -> "homologada, protocolo " + i.getProtocolo();
+            case "REJEITADA" -> "rejeitada: " + i.getMensagem();
+            default -> "sem resposta da SEFAZ";
+        };
+        auditoria.registrar("FISCAL", "INUTILIZACAO", "Inutilização " + (i.getModelo() == DocumentoFiscal.MODELO_NFCE ? "NFC-e" : "NF-e")
+                + " série " + i.getSerie() + " " + faixa + " (" + i.getAmbiente() + ") — " + resultado
+                + ". Justificativa: " + i.getJustificativa());
     }
 
     private ConfiguracaoFiscal config() {
