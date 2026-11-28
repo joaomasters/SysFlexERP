@@ -11,6 +11,8 @@ interface Props {
   confirmarLabel: string
   /** Mostra o campo opcional "Motivo" (ex.: cancelamento de venda). */
   pedirMotivo?: boolean
+  /** Motivo obrigatório, com este mínimo de letras (ex.: cancelar venda já fechada). */
+  motivoMinimo?: number
   enviando?: boolean
   /** Devolve true se a operação foi concluída; false mantém o modal aberto (senha errada etc.). */
   onAutorizar: (senha: string, motivo?: string) => Promise<boolean>
@@ -24,11 +26,11 @@ interface Props {
  * Serve também de confirmação: a operação só acontece depois de autorizada.
  */
 export default function AutorizacaoAdminModal({
-  titulo, subtitulo, descricao, confirmarLabel, pedirMotivo, enviando, onAutorizar, onCancelar,
+  titulo, subtitulo, descricao, confirmarLabel, pedirMotivo, motivoMinimo, enviando, onAutorizar, onCancelar,
 }: Props) {
   const [senha, setSenha] = useState('')
   const [motivo, setMotivo] = useState('')
-  const pronto = senha !== '' && !enviando
+  const pronto = senha !== '' && !enviando && (!motivoMinimo || motivo.trim().length >= motivoMinimo)
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault()
@@ -68,7 +70,7 @@ export default function AutorizacaoAdminModal({
               autoComplete="new-password" autoFocus maxLength={100} />
           </Field>
           {pedirMotivo && (
-            <Field label="Motivo (opcional)">
+            <Field label={motivoMinimo ? 'Motivo' : 'Motivo (opcional)'} hint={motivoMinimo ? `Obrigatório, pelo menos ${motivoMinimo} letras; vai para a auditoria.` : undefined}>
               <input className={baseInputClass} value={motivo} onChange={e => setMotivo(e.target.value)}
                 autoComplete="off" maxLength={200} placeholder="Ex.: cliente desistiu da compra" />
             </Field>

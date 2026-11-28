@@ -18,6 +18,7 @@ import SaneamentoCadastral from './components/SaneamentoCadastral'
 import VigenciasRegime from './components/VigenciasRegime'
 import NumeracaoInutilizar from './components/NumeracaoInutilizar'
 import FaturamentoMes from './components/FaturamentoMes'
+import AutorizacaoAdminModal from '@/modules/pdv/components/AutorizacaoAdminModal'
 
 /*
  Emissão de NFC-e (modelo 65) e NF-e (modelo 55), Paraná primeiro.
@@ -435,8 +436,34 @@ async function baixarArquivo(url: string, params: Record<string, string>, nomePa
   }
 }
 
+/** Nota que não vale na SEFAZ: a venda pode ser cancelada sem cancelar nota. */
+const NOTA_SEM_VALOR: StatusDocumentoFiscal[] = ['REJEITADA', 'ERRO', 'INUTILIZADA', 'DENEGADA']
+
 function Documentos() {
   const qc = useQueryClient()
+  const [cancelandoVenda, setCancelandoVenda] = useState<DocumentoFiscal | null>(null)
+  const [enviandoCancelamento, setEnviandoCancelamento] = useState(false)
+
+  async function cancelarVenda(senha: string, motivo?: string): Promise<boolean> {
+    if (!cancelandoVenda?.vendaId) return false
+    if (!motivo || motivo.length < 10) {
+      toast.error('Informe o motivo do cancelamento (pelo menos 10 letras).')
+      return false
+    }
+    setEnviandoCancelamento(true)
+    try {
+      await api.post(`/pdv/vendas/${cancelandoVenda.vendaId}/estornar`, { senha, motivo })
+      toast.success(`Venda #${cancelandoVenda.vendaId} cancelada: o estoque voltou e ela saiu do caixa e do faturamento.`)
+      setCancelandoVenda(null)
+      qc.invalidateQueries({ queryKey: ['fiscal-documentos'] })
+      qc.invalidateQueries({ queryKey: ['fiscal-faturamento-mes'] })
+      return true
+    } catch {
+      return false
+    } finally {
+      setEnviandoCancelamento(false)
+    }
+  }
   const [modelo, setModelo] = useState<'' | '65' | '55'>('')
   const [mes, setMes] = useState(mesAtual)
   const [baixandoZip, setBaixandoZip] = useState(false)
@@ -542,6 +569,12 @@ function Documentos() {
                       Consultar situação
                     </Button>
                   )}
+                  {d.vendaId && d.vendaStatus === 'FECHADA' && NOTA_SEM_VALOR.includes(d.status) && (
+                    <Button size="sm" variant="secondary" className="ml-2" onClick={() => setCancelandoVenda(d)}>
+                      Cancelar venda
+                    </Button>
+                  )}
+                  {d.vendaStatus === 'CANCELADA' && <span className="ml-2 text-xs text-gray-400">venda cancelada</span>}
                 </TD>
               </TR>
             ))}
@@ -549,6 +582,20 @@ function Documentos() {
         </Table>
       )}
       {!isLoading && <Paginacao paginacao={pag} rotulo="notas" />}
+
+      {cancelandoVenda && (
+        <AutorizacaoAdminModal
+          titulo={`Cancelar a venda #${cancelandoVenda.vendaId}?`}
+          subtitulo={`NFC-e ${cancelandoVenda.serie}/${cancelandoVenda.numero} ${ROTULO_STATUS_DOCUMENTO[cancelandoVenda.status].toLowerCase()} · ${formatBRL(cancelandoVenda.valorTotal)}`}
+          descricao="A venda sai do caixa e do faturamento do mês, os produtos voltam ao estoque e o fiado em aberto é cancelado. Não dá para desfazer. Pagamento em cartão ou PIX precisa ser estornado na maquininha ou no banco. Informe o motivo; um administrador digita a senha."
+          confirmarLabel="Cancelar venda"
+          pedirMotivo
+          motivoMinimo={10}
+          enviando={enviandoCancelamento}
+          onAutorizar={cancelarVenda}
+          onCancelar={() => setCancelandoVenda(null)}
+        />
+      )}
     </Card>
   )
 }

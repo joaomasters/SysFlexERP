@@ -77,6 +77,8 @@ export interface DocumentoFiscal {
   createdAt: string
   /** Tem XML autorizado para baixar. */
   temXml: boolean
+  /** Situação da venda da nota (ABERTA, FECHADA, CANCELADA). */
+  vendaStatus: string | null
 }
 
 export const REGIMES_TRIBUTARIOS: { value: number; label: string }[] = [
