@@ -69,4 +69,6 @@ public interface ContasAReceberRepository extends JpaRepository<ContasAReceber, 
     List<ContasAReceber> buscarFiadoAvulsoElegivel(@Param("clienteId") Long clienteId,
                                                    @Param("inicio") LocalDateTime inicio,
                                                    @Param("fim") LocalDateTime fim);
+
+    List<ContasAReceber> findByVendaId(Long vendaId);
 }

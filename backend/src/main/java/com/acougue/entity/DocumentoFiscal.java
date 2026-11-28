@@ -53,6 +53,10 @@ public class DocumentoFiscal {
     @Column(name = "venda_id")
     private Long vendaId;
 
+    /** Situação da venda da nota (ABERTA, FECHADA, CANCELADA), só leitura: a tela sabe se ainda dá para cancelar a venda. */
+    @org.hibernate.annotations.Formula("(select v.status from vendas v where v.id = venda_id)")
+    private String vendaStatus;
+
     @Column(name = "nota_fiscal_saida_id")
     private Long notaFiscalSaidaId;
 
