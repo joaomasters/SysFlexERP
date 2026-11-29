@@ -50,6 +50,9 @@ public class LimitadorRequisicoes extends OncePerRequestFilter {
         if (auth != null && auth.getPrincipal() instanceof UsuarioAutenticado u) {
             chave = "u:" + u.getTenantSchema() + ":" + u.getUsuarioId() + (u.isJarvis() ? ":jarvis" : "");
             limite = porUsuario;
+        } else if (auth != null && auth.getPrincipal() instanceof com.acougue.modules.integracao.IntegracaoPrincipal p) {
+            chave = "i:" + p.tenantSchema() + ":" + p.chaveId();
+            limite = porUsuario;
         } else if (caminho.startsWith("/pagamento/webhook/") || caminho.equals("/pagamento/pix/webhook")) {
             chave = "w:" + caminho;
             limite = porWebhook;

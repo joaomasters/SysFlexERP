@@ -15,6 +15,8 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import com.acougue.security.LimitadorRequisicoes;
+import com.acougue.modules.integracao.IntegracaoAuthFilter;
+import com.acougue.modules.integracao.IntegracaoChaveService;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -24,9 +26,11 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+    private final IntegracaoChaveService chavesIntegracao;
 
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter) {
+    public SecurityConfig(JwtAuthFilter jwtAuthFilter, IntegracaoChaveService chavesIntegracao) {
         this.jwtAuthFilter = jwtAuthFilter;
+        this.chavesIntegracao = chavesIntegracao;
     }
 
     @Bean
@@ -41,9 +45,12 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health").permitAll()        // healthcheck do Docker
                         .requestMatchers("/pagamento/pix/webhook").permitAll()  // MP não envia token
                         .requestMatchers("/pagamento/webhook/**").permitAll()   // adquirentes não enviam token (ver WebhookPagamentoController)
-                        .anyRequest().authenticated()
+                        // API de indicadores: só a chave de integração da empresa, e a chave não entra em mais nada
+                        .requestMatchers("/integracao/v1/**").hasAuthority(IntegracaoAuthFilter.PAPEL)
+                        .anyRequest().hasAuthority("ROLE_USUARIO")
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new IntegracaoAuthFilter(chavesIntegracao), JwtAuthFilter.class)
                 // Depois do JwtAuthFilter: já sabe quem é o usuário (ver LimitadorRequisicoes)
                 .addFilterAfter(new LimitadorRequisicoes(limitePorUsuario, limitePorWebhook), JwtAuthFilter.class);
         return http.build();
