@@ -6,8 +6,7 @@ import {
   CreditCard, BarChart2, Scale, AlertTriangle,
   ClipboardList, TrendingDown, ArrowDownCircle, BarChart, LogOut,
   Truck, FileText, Users, ShieldCheck, Home, Contact,
-  ShieldAlert, CalendarClock, Percent, Building2, Store, Printer, Wrench, Database, FileKey, Factory, Layers, ClipboardCheck, HardHat, Flame, BadgeCheck, PackageCheck, BarChart3
-} from 'lucide-react'
+  ShieldAlert, CalendarClock, Percent, Building2, Store, Printer, Wrench, Database, FileKey, Factory, Layers, ClipboardCheck, HardHat, Flame, BadgeCheck, PackageCheck, BarChart3, Plug } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { api } from '../../api/axios'
@@ -63,6 +62,7 @@ const nav = [
   { separator: 'Administração' },
   { label: 'Perfis',   href: '/acesso/perfis',   icon: ShieldCheck, modulo: 'PERFIS' },
   { label: 'Auditoria', href: '/acesso/auditoria', icon: ShieldAlert, modulo: 'AUDITORIA' },
+  { label: 'Integrações', href: '/acesso/integracoes', icon: Plug, modulo: 'USUARIOS' },
   { label: 'Maquininhas', href: '/acesso/maquininhas', icon: CreditCard, modulo: 'MAQUININHAS' },
   { label: 'Comprovante', href: '/acesso/comprovante', icon: Printer, modulo: 'COMPROVANTE' },
   // Sem Modulo: só o SUPER_ADMIN de cada empresa (limpar cache etc.)
