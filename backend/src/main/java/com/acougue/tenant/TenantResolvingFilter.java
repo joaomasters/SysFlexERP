@@ -59,6 +59,13 @@ public class TenantResolvingFilter extends OncePerRequestFilter {
         String header = req.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7);
+            // Chave de integração (sfx_<código>_...): a empresa vem do código; o hash é conferido no IntegracaoAuthFilter
+            java.util.Optional<String> codigoChave = com.acougue.modules.integracao.IntegracaoChaveService.codigoDaEmpresa(token);
+            if (codigoChave.isPresent() && req.getRequestURI().substring(req.getContextPath().length())
+                    .startsWith(com.acougue.modules.integracao.IntegracaoAuthFilter.PREFIXO_API)) {
+                return tenantRepository.findByCodigo(codigoChave.get()).filter(Tenant::ativo)
+                        .map(Tenant::schemaName).orElse(SCHEMA_CODIGO_INVALIDO);
+            }
             if (jwtUtil.isValid(token)) {
                 try {
                     UsuarioAutenticado usuario = jwtUtil.extractUsuarioAutenticado(token);

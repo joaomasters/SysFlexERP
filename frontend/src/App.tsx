@@ -32,6 +32,7 @@ import QualidadePage from './modules/industrial/QualidadePage'
 import ExpedicaoPage from './modules/industrial/ExpedicaoPage'
 import GestaoPage from './modules/industrial/GestaoPage'
 import UsuariosPage from './modules/acesso/UsuariosPage'
+import IntegracoesPage from './modules/acesso/IntegracoesPage'
 import AuditoriaPage from './modules/acesso/AuditoriaPage'
 import PerfisPage from './modules/acesso/PerfisPage'
 import TenantsPage from './modules/acesso/TenantsPage'
@@ -97,6 +98,7 @@ export default function App() {
             <Route path="/financeiro/comissoes"      element={<ComissoesPage />} />
             <Route path="/balanca"                   element={<CargaBalancaPage />} />
             <Route path="/acesso/usuarios"           element={<UsuariosPage />} />
+            <Route path="/acesso/integracoes"        element={<IntegracoesPage />} />
             <Route path="/acesso/auditoria"          element={<AuditoriaPage />} />
             <Route path="/acesso/perfis"             element={<PerfisPage />} />
             <Route path="/acesso/empresas"           element={<TenantsPage />} />
