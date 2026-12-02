@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   X, Banknote, CreditCard, Smartphone, BookOpen, FileCheck, Ticket,
-  CheckCircle, Loader2, Trash2, Copy,
+  CheckCircle, Loader2, Trash2, Copy, Printer, ReceiptText,
 } from 'lucide-react'
 import { api } from '@/shared/api/axios'
 import toast from 'react-hot-toast'
@@ -15,14 +15,20 @@ import PainelCartao from './PainelCartao'
 // ─── tipos internos ──────────────────────────────────────────────────────────
 type Metodo  = 'DINHEIRO' | 'DEBITO' | 'CREDITO' | 'VOUCHER' | 'PIX' | 'CHEQUE' | 'FIADO'
 type PixStatus   = 'idle' | 'gerando' | 'aguardando' | 'aprovado' | 'erro'
+/** Como a venda é finalizada: cupom não fiscal (impressora) ou NFC-e autorizada na SEFAZ. */
+export type ModalidadeVenda = 'NAO_FISCAL' | 'FISCAL'
 
 interface Props {
   totalVenda: number
   vendaId?:   number
-  onConfirmar: (pagamentos: PagamentoDTO[]) => void
+  onConfirmar: (pagamentos: PagamentoDTO[], modalidade: ModalidadeVenda) => void
   onCancelar:  () => void
   /** Outra janela por cima (ex.: "CPF na nota?"): os atalhos deste modal ficam desligados */
   pausado?:    boolean
+  /** Emissão de NFC-e ligada na configuração fiscal: sem ela, o botão NFC-e fica desabilitado. */
+  nfceHabilitada?: boolean
+  /** Configuração fiscal em "toda venda" (modo TODAS): o não fiscal fica desabilitado. */
+  nfceObrigatoria?: boolean
 }
 
 // Tema escuro proposital — este modal faz parte do console de operação do
@@ -46,7 +52,9 @@ const METODOS: { value: Metodo; label: string; icon: React.ElementType; cor: str
   { value: 'FIADO',    label: 'Fiado',     icon: BookOpen,    cor: 'bg-orange-600',  atalho: 'F6' },
 ]
 
-export default function ModalPagamento({ totalVenda, vendaId, onConfirmar, onCancelar, pausado = false }: Props) {
+export default function ModalPagamento({
+  totalVenda, vendaId, onConfirmar, onCancelar, pausado = false, nfceHabilitada = false, nfceObrigatoria = false,
+}: Props) {
   const pausadoRef = useRef(pausado)
   pausadoRef.current = pausado
   const [pagamentos,  setPagamentos]  = useState<PagamentoDTO[]>([])
@@ -224,24 +232,39 @@ export default function ModalPagamento({ totalVenda, vendaId, onConfirmar, onCan
   }
 
   // ── Confirmar venda ────────────────────────────────────────────────────────
-  // F10 apertado duas vezes não pode fechar a venda duas vezes
+  // Duas modalidades lado a lado: impressora (não fiscal) e NFC-e. Apertar F10/F11 duas vezes,
+  // ou um e depois o outro, não pode fechar a venda duas vezes.
+  const naoFiscalLiberado = !nfceObrigatoria
+  const fiscalLiberado = nfceHabilitada
   const finalizandoRef = useRef(false)
-  function confirmarVenda() {
+  function confirmarVenda(modalidade: ModalidadeVenda) {
     if (!pago || finalizandoRef.current) return
+    if (modalidade === 'NAO_FISCAL' && !naoFiscalLiberado) {
+      toast.error('Esta loja emite NFC-e em toda venda: finalize pela NFC-e (F11).')
+      return
+    }
+    if (modalidade === 'FISCAL' && !fiscalLiberado) {
+      toast.error('A emissão de NFC-e está desligada. Ligue em Fiscal → Emissão de Notas.')
+      return
+    }
     finalizandoRef.current = true
     stopPixPoll()
-    onConfirmar(pagamentos)
+    onConfirmar(pagamentos, modalidade)
     setTimeout(() => { finalizandoRef.current = false }, 3000)
   }
 
   // F8 = botão de confirmar da forma de pagamento (✓ do dinheiro/fiado, cheque, Gerar QR);
   // no cartão e no PIX na maquininha, o próprio PainelCartao trata o F8.
-  // F10 = Finalizar Venda; Esc = Cancelar (travado durante cobrança na maquininha).
+  // F10 = Finalizar não fiscal (impressora); F11 = Finalizar com NFC-e;
+  // Esc = Cancelar (travado durante cobrança na maquininha).
   const atalhoRodapeRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
   atalhoRodapeRef.current = (e: KeyboardEvent) => {
     if (e.key === 'F10') {
       e.preventDefault()
-      confirmarVenda()
+      confirmarVenda('NAO_FISCAL')
+    } else if (e.key === 'F11') {
+      e.preventDefault()  // F11 do navegador (tela cheia) não pode disparar aqui
+      confirmarVenda('FISCAL')
     } else if (e.key === 'Escape') {
       e.preventDefault()
       if (!cartaoOcupado) onCancelar()
@@ -602,27 +625,77 @@ export default function ModalPagamento({ totalVenda, vendaId, onConfirmar, onCan
           )}
         </div>
 
-        {/* ── Footer ─────────────────────────────────────────────────────── */}
-        <div className="px-6 py-4 border-t border-gray-200 flex gap-3 shrink-0">
+        {/* ── Footer: as duas modalidades lado a lado + Cancelar ───────────── */}
+        <div className="px-6 py-4 border-t border-gray-200 space-y-2 shrink-0">
+          <div className="grid grid-cols-2 gap-3">
+            <BotaoModalidade
+              icone={Printer}
+              titulo="Não fiscal"
+              descricao="Finalizar e imprimir comprovante"
+              tecla="F10"
+              ariaLabel="Finalizar venda não fiscal"
+              cor="bg-success-600 hover:bg-success-500"
+              habilitado={pago && naoFiscalLiberado}
+              motivo={!naoFiscalLiberado ? 'Esta loja emite NFC-e em toda venda' : undefined}
+              onClick={() => confirmarVenda('NAO_FISCAL')}
+            />
+            <BotaoModalidade
+              icone={ReceiptText}
+              titulo="NFC-e"
+              descricao="Emitir nota fiscal (SEFAZ)"
+              tecla="F11"
+              ariaLabel="Finalizar venda com NFC-e"
+              cor="bg-primary-600 hover:bg-primary-500"
+              habilitado={pago && fiscalLiberado}
+              motivo={!fiscalLiberado ? 'Emissão de NFC-e desligada' : undefined}
+              onClick={() => confirmarVenda('FISCAL')}
+            />
+          </div>
           <button
             onClick={onCancelar}
             disabled={cartaoOcupado}
-            className="flex-1 py-3 rounded-xl bg-gray-200 hover:bg-gray-300 text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-full py-2 rounded-xl bg-gray-200 hover:bg-gray-300 text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Cancelar <span className="text-xs font-normal opacity-60">[Esc]</span>
-          </button>
-          <button
-            onClick={confirmarVenda}
-            disabled={!pago}
-            className="flex-1 py-3 rounded-xl bg-success-600 hover:bg-success-500
-                       disabled:bg-gray-200 disabled:text-gray-500 disabled:cursor-not-allowed
-                       font-bold text-sm transition-colors text-white"
-          >
-            {pago ? `Finalizar Venda${troco > 0 ? ` · Troco ${brl(troco)}` : ''}` : 'Aguardando pagamento...'}
-            {pago && <span className="ml-1.5 text-xs font-normal opacity-70">[F10]</span>}
           </button>
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * Botão de uma modalidade de finalização. Ícone, título e cor diferentes para a operadora não
+ * confundir: verde com impressora = não fiscal; azul com nota = NFC-e.
+ */
+function BotaoModalidade({ icone: Icon, titulo, descricao, tecla, ariaLabel, cor, habilitado, motivo, onClick }: {
+  icone: React.ElementType
+  titulo: string
+  descricao: string
+  tecla: string
+  ariaLabel: string
+  cor: string
+  habilitado: boolean
+  /** Por que a modalidade não está disponível nesta loja. */
+  motivo?: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={!habilitado}
+      aria-label={ariaLabel}
+      title={motivo}
+      className={`flex items-center gap-3 px-4 py-3 rounded-xl text-left transition-colors text-white
+                  disabled:bg-gray-200 disabled:text-gray-500 disabled:cursor-not-allowed ${cor}`}
+    >
+      <Icon size={28} className="shrink-0" />
+      <span className="min-w-0">
+        <span className="block font-bold text-sm">
+          {titulo} <span className="text-xs font-normal opacity-70">[{tecla}]</span>
+        </span>
+        <span className="block text-[11px] leading-tight opacity-80">{motivo ?? descricao}</span>
+      </span>
+    </button>
   )
 }

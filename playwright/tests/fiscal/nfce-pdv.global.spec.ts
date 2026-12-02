@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { APIRequestContext, Page } from '@playwright/test'
 
 /*
- NFC-e no PDV ("CPF na nota?") com o provedor SIMULADO, que só existe com o backend rodando com
+ NFC-e no PDV (botão NFC-e / F11 e "CPF na nota?") com o provedor SIMULADO, que só existe com o backend rodando com
  FISCAL_PROVEDOR_SIMULADO=true. Liga a emissão da empresa inteira: por isso é um *.global.spec,
  que roda depois dos outros testes (ver playwright.config.ts), e desliga no fim.
 */
@@ -49,8 +49,11 @@ async function abrirVenda(request: APIRequestContext) {
     return venda.id as number
 }
 
-/** Abre a comanda e paga em dinheiro, valor exato, só pelo teclado (F10, F1, F8, F10). */
-async function pagarEmDinheiro(page: Page, vendaId: number) {
+/**
+ * Abre a comanda e paga em dinheiro, valor exato, só pelo teclado (F10, F1, F8) e finaliza pela
+ * modalidade: F11 = NFC-e (padrão destes testes), F10 = não fiscal (impressora).
+ */
+async function pagarEmDinheiro(page: Page, vendaId: number, finalizarCom: 'F10' | 'F11' = 'F11') {
     await page.goto('/pdv')
     await page.getByRole('button', { name: new RegExp(`Comanda #${vendaId}\\b`) }).click()
     await expect(page.getByRole('button', { name: /FINALIZAR/ })).toBeEnabled()
@@ -58,11 +61,13 @@ async function pagarEmDinheiro(page: Page, vendaId: number) {
     await page.keyboard.press('F1')
     await expect(page.getByRole('textbox', { name: '0,00' })).toHaveValue('69,90')
     await page.getByRole('button', { name: 'Lançar pagamento' }).click()
-    await expect(page.getByRole('button', { name: /Finalizar Venda/ })).toBeEnabled()
-    await page.keyboard.press('F10')
+    // as duas modalidades lado a lado
+    await expect(page.getByRole('button', { name: 'Finalizar venda não fiscal' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Finalizar venda com NFC-e' })).toBeEnabled()
+    await page.keyboard.press(finalizarCom)
 }
 
-test.describe('NFC-e no PDV: CPF na nota', () => {
+test.describe('NFC-e no PDV: venda fiscal e não fiscal', () => {
     test.describe.configure({ mode: 'serial' })
 
     test.beforeAll(async ({ request }) => {
@@ -127,14 +132,25 @@ test.describe('NFC-e no PDV: CPF na nota', () => {
         expect((await download).suggestedFilename()).toBe(`${nota.chave}-nfce.xml`)
     })
 
-    test('Sem CPF, a venda sai no cupom não fiscal', async ({ page, request }) => {
+    test('Impressora (F10): venda não fiscal, sem falar com a SEFAZ', async ({ page, request }) => {
+        const vendaId = await abrirVenda(request)
+        await pagarEmDinheiro(page, vendaId, 'F10')
+        await expect(page.getByRole('dialog', { name: 'CPF na nota' })).toHaveCount(0)
+
+        await expect(page.getByText('Imprimir o comprovante para o cliente?')).toBeVisible()
+        expect((await request.get(`/api/fiscal/nfce/venda/${vendaId}`, { headers })).status()).toBe(204)
+    })
+
+    test('NFC-e sem CPF: Enter em branco emite para o consumidor não identificado', async ({ page, request }) => {
         const vendaId = await abrirVenda(request)
         await pagarEmDinheiro(page, vendaId)
         await expect(page.getByRole('dialog', { name: 'CPF na nota' })).toBeVisible()
         await page.keyboard.press('Enter')
 
-        await expect(page.getByText('Imprimir o comprovante para o cliente?')).toBeVisible()
-        expect((await request.get(`/api/fiscal/nfce/venda/${vendaId}`, { headers })).status()).toBe(204)
+        await expect(page.getByText(/NFC-e nº \d+ autorizada\. Imprimir o DANFE\?/)).toBeVisible()
+        const nfce = await (await request.get(`/api/fiscal/nfce/venda/${vendaId}`, { headers })).json()
+        expect(nfce.status).toBe('AUTORIZADA')
+        expect(nfce.destinatarioDocumento).toBeNull()
     })
 
     test('CPF errado não fecha a venda; Esc volta ao pagamento', async ({ page, request }) => {
@@ -147,7 +163,7 @@ test.describe('NFC-e no PDV: CPF na nota', () => {
         await page.keyboard.press('Escape')
         await expect(page.getByRole('dialog', { name: 'CPF na nota' })).toHaveCount(0)
         // O pagamento continua lançado, pronto para finalizar de novo
-        await expect(page.getByRole('button', { name: /Finalizar Venda/ })).toBeEnabled()
+        await expect(page.getByRole('button', { name: 'Finalizar venda com NFC-e' })).toBeEnabled()
     })
 
     test('Sem resposta da SEFAZ: resultado desconhecido bloqueia nova emissão até a consulta resolver', async ({ page, request }) => {
@@ -158,8 +174,13 @@ test.describe('NFC-e no PDV: CPF na nota', () => {
         await page.getByLabel('CPF ou CNPJ do cliente').fill(CPF_SEM_RESPOSTA)
         await expect(page.getByLabel('CPF ou CNPJ do cliente')).toHaveValue('111.444.777-35')
         await page.keyboard.press('Enter')
-        await expect(page.getByText(/sem resposta da SEFAZ: pode ter sido autorizada/)).toBeVisible()
-        // não é nota fiscal: sai o comprovante não fiscal
+        // a venda fiscal não conclui sozinha: a janela diz o problema e não oferece nova emissão
+        const janela = page.getByRole('dialog', { name: 'Emissão da NFC-e' })
+        await expect(janela.getByText('Sem resposta da SEFAZ')).toBeVisible()
+        await expect(janela.getByRole('button', { name: /Consultar na SEFAZ/ })).toBeVisible()
+        await expect(janela.getByRole('button', { name: /Tentar novamente/ })).toHaveCount(0)
+        // a operadora desiste da nota: sai o comprovante não fiscal
+        await janela.getByRole('button', { name: /Concluir sem NFC-e/ }).click()
         await expect(page.getByText('Imprimir o comprovante para o cliente?')).toBeVisible()
 
         const nfce = await (await request.get(`/api/fiscal/nfce/venda/${vendaId}`, { headers })).json()
@@ -181,6 +202,26 @@ test.describe('NFC-e no PDV: CPF na nota', () => {
         const resolvida = await (await request.get(`/api/fiscal/nfce/venda/${vendaId}`, { headers })).json()
         expect(resolvida.status).toBe('AUTORIZADA')
         expect(resolvida.chave).toBe(nfce.chave)
+    })
+
+    test('Sem resposta da SEFAZ: Consultar na própria janela do PDV conclui a venda fiscal', async ({ page, request }) => {
+        const vendaId = await abrirVenda(request)
+        await pagarEmDinheiro(page, vendaId)
+        await page.getByLabel('CPF ou CNPJ do cliente').fill(CPF_SEM_RESPOSTA)
+        await page.keyboard.press('Enter')
+
+        const janela = page.getByRole('dialog', { name: 'Emissão da NFC-e' })
+        await expect(janela.getByText('Sem resposta da SEFAZ')).toBeVisible()
+        await page.keyboard.press('Enter')   // o foco está no "Consultar na SEFAZ"
+
+        await expect(page.getByText(/NFC-e nº \d+ autorizada\. Imprimir o DANFE\?/)).toBeVisible()
+        const nfce = await (await request.get(`/api/fiscal/nfce/venda/${vendaId}`, { headers })).json()
+        expect(nfce.status).toBe('AUTORIZADA')
+        // uma só nota para a venda: a consulta resolveu a mesma, sem nova emissão
+        const h = new Date()
+        const mes = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}`
+        const docs = await (await request.get(`/api/fiscal/documentos?mes=${mes}&modelo=65`, { headers })).json()
+        expect(docs.filter((d: { vendaId: number }) => d.vendaId === vendaId)).toHaveLength(1)
     })
 
     test('Número pulado aparece na numeração a inutilizar e é inutilizado pela tela', async ({ page, request }) => {
