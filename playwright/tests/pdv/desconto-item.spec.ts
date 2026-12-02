@@ -188,7 +188,7 @@ test.describe('Cupom com desconto', () => {
 
                 await page.keyboard.press('F10')
                 await page.getByRole('button', { name: 'Lançar pagamento' }).click()
-                await page.getByRole('button', { name: 'Finalizar venda não fiscal' }).click()
+                await page.getByRole('button', { name: /Finalizar Venda/ }).click()
 
                 await expect(page.getByText(`Venda #${vendaId} finalizada`)).toBeVisible()
                 await page.getByRole('button', { name: /^Imprimir/ }).click()

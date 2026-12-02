@@ -4,7 +4,7 @@ import { ShoppingBag, Wifi, WifiOff, Trash2, Plus, User, LockOpen, Lock, Printer
 import { useBarcodeScan } from '@/shared/hooks/useBarcodeScan'
 import { usePermissao } from '@/shared/hooks/usePermissao'
 import { getNomeUsuario } from '@/shared/auth'
-import { api, mensagemDeErro } from '@/shared/api/axios'
+import { api } from '@/shared/api/axios'
 import { usePdv, LimiteExcedidoError } from './hooks/usePdv'
 import type { LimiteExcedidoInfo } from './hooks/usePdv'
 import AutorizacaoLimiteModal from './components/AutorizacaoLimiteModal'
@@ -18,10 +18,8 @@ import BarraAtalhos from './components/BarraAtalhos'
 import QuantidadeItemModal from './components/QuantidadeItemModal'
 import DescontoItemModal from './components/DescontoItemModal'
 import ModalPagamento from './components/ModalPagamento'
-import type { ModalidadeVenda } from './components/ModalPagamento'
 import CpfNaNotaModal from './components/CpfNaNotaModal'
-import EmissaoNfceModal from './components/EmissaoNfceModal'
-import type { FaseEmissao } from './components/EmissaoNfceModal'
+import type { EscolhaNota } from './components/CpfNaNotaModal'
 import type { Nfce, SituacaoNfce } from '@/types/fiscal'
 import NovaComandaModal from './components/NovaComandaModal'
 import { formatBRL, formatCurrencyDisplay } from '@/shared/utils/mask'
@@ -46,25 +44,6 @@ const brl = formatBRL
 const tamanhoTotal = (valor: string) =>
   valor.length <= 6 ? 'text-6xl' : valor.length <= 9 ? 'text-5xl' : 'text-4xl'
 
-/** Modalidade escolhida no pagamento: NFC-e (com ou sem CPF/CNPJ) ou só o comprovante não fiscal. */
-interface EscolhaNota {
-  emitir: boolean
-  documento?: string
-}
-
-/** NFC-e de uma venda já fechada, aguardando a autorização da SEFAZ (ou com a falha a resolver). */
-interface EmissaoNfce {
-  venda: Venda
-  pagamentos: PagamentoCupom[]
-  documento?: string
-  fase: FaseEmissao
-  nfce: Nfce | null
-  erro: string | null
-}
-
-/** A SEFAZ pode demorar bem mais que o timeout padrão da API (15 s): esperar evita "falha" falsa. */
-const TIMEOUT_SEFAZ_MS = 90_000
-
 interface FechamentoResumo {
   valorAbertura: number
   totalVendas: number
@@ -84,7 +63,7 @@ export default function PDVPage() {
 
   const [showPagto, setShowPagto] = useState(false)
   // Fiado acima do limite: guarda o pagamento e os valores até um administrador autorizar
-  const [limitePendente, setLimitePendente] = useState<{ pagamentos: PagamentoDTO[]; info: LimiteExcedidoInfo; escolha: EscolhaNota } | null>(null)
+  const [limitePendente, setLimitePendente] = useState<{ pagamentos: PagamentoDTO[]; info: LimiteExcedidoInfo; escolha?: EscolhaNota } | null>(null)
   const [autorizando, setAutorizando] = useState(false)
   const [showNovaComanda, setShowNovaComanda] = useState(false)
   const [descontando, setDescontando] = useState<ItemVenda | null>(null)
@@ -119,143 +98,65 @@ export default function PDVPage() {
   const [ultimoCupom, setUltimoCupom] = useState<{ venda: Venda; pagamentos: PagamentoCupom[]; nfce?: Nfce | null } | null>(null)
   const [perguntarImpressao, setPerguntarImpressao] = useState(false)
 
-  // ── NFC-e: botão "NFC-e" (F11) no pagamento, só com a emissão ligada na configuração fiscal ──
+  // ── NFC-e ("CPF na nota?"), só com a emissão ligada na configuração fiscal ──
   const { data: situacaoNfce } = useQuery<SituacaoNfce>({
     queryKey: ['nfce-situacao'],
     queryFn: () => api.get('/fiscal/nfce/situacao', { silent: true } as never).then(r => r.data),
     staleTime: 60_000,
   })
   const [perguntarCpf, setPerguntarCpf] = useState<PagamentoDTO[] | null>(null)
-  const [emissao, setEmissao] = useState<EmissaoNfce | null>(null)
-  // Enter repetido / clique duplo não pode mandar duas emissões nem fechar a venda duas vezes
-  const ocupadoRef = useRef(false)
 
-  /** Venda concluída: guarda para reimpressão e imprime (ou pergunta), cupom não fiscal ou DANFE. */
-  function concluirComprovante(cupom: { venda: Venda; pagamentos: PagamentoCupom[]; nfce: Nfce | null }) {
-    setUltimoCupom(cupom)
-    if (configCupom?.imprimirAutomatico) {
-      try { imprimirComprovante(cupom.venda, nomeOperador ?? '', configCupom, cupom.pagamentos, cupom.nfce ? 1 : configCupom.vias, cupom.nfce) }
-      catch { toast.error('Não foi possível imprimir o comprovante.') }
-    } else {
-      setPerguntarImpressao(true)
-    }
-  }
-
-  /** Último documento NFC-e da venda (pode ter ficado gravado mesmo com a resposta perdida no caminho). */
-  async function nfceDaVenda(vendaId: number): Promise<Nfce | null> {
+  /** Emite a NFC-e da venda já fechada; se não sair, a venda segue valendo com o cupom não fiscal. */
+  async function emitirNfce(vendaId: number, documento?: string): Promise<Nfce | null> {
     try {
-      const r = await api.get<Nfce>(`/fiscal/nfce/venda/${vendaId}`, { silent: true } as never)
-      return r.status === 200 ? r.data : null
-    } catch {
-      return null
-    }
-  }
-
-  /** Autorizada: conclui a venda fiscal e oferece o DANFE. Senão, a janela mostra o motivo. */
-  function resolverEmissao(base: EmissaoNfce, nfce: Nfce | null, erro: string | null) {
-    if (nfce?.status === 'AUTORIZADA') {
-      setEmissao(null)
-      toast.success(`NFC-e nº ${nfce.numero} autorizada`)
-      concluirComprovante({ venda: base.venda, pagamentos: base.pagamentos, nfce })
-      return
-    }
-    setEmissao({ ...base, fase: 'falhou', nfce, erro })
-  }
-
-  /**
-   * Envia a NFC-e da venda já fechada. Pode ser chamada de novo após rejeição: o servidor reenvia a
-   * mesma venda, devolve a nota se já estiver autorizada e recusa enquanto houver uma com resultado
-   * desconhecido. Nunca duplica a venda nem a nota.
-   */
-  async function emitirNfce(base: Pick<EmissaoNfce, 'venda' | 'pagamentos' | 'documento'>) {
-    const atual: EmissaoNfce = { ...base, fase: 'emitindo', nfce: null, erro: null }
-    setEmissao(atual)
-    try {
-      const { data } = await api.post<Nfce>(`/fiscal/nfce/venda/${base.venda.id}`, { documento: base.documento ?? null },
-        { silent: true, timeout: TIMEOUT_SEFAZ_MS } as never)
-      resolverEmissao(atual, data, data.mensagem)
+      const { data } = await api.post<Nfce>(`/fiscal/nfce/venda/${vendaId}`, { documento: documento ?? null }, { silent: true } as never)
+      if (data.status === 'AUTORIZADA') {
+        toast.success(`NFC-e nº ${data.numero} autorizada`)
+        return data
+      }
+      if (data.status === 'DESCONHECIDO') {
+        toast.error(`NFC-e nº ${data.numero} sem resposta da SEFAZ: pode ter sido autorizada. Sai o cupom não fiscal; `
+          + 'consulte a situação em Fiscal → Emissão de Notas antes de emitir de novo.', { duration: 10000 })
+        return null
+      }
+      toast.error(`NFC-e não autorizada: ${data.mensagem ?? data.status}. A venda foi registrada; sai o cupom não fiscal.`, { duration: 8000 })
     } catch (e) {
-      const erro = (e as { response?: unknown })?.response ? mensagemDeErro(e) : 'Sem resposta do servidor ao emitir a NFC-e.'
-      // a resposta pode ter se perdido com a nota já gravada (ou até autorizada): confere no servidor
-      resolverEmissao(atual, await nfceDaVenda(base.venda.id), erro)
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message
+      toast.error(`NFC-e não emitida: ${msg ?? 'falha de comunicação'}. A venda foi registrada; sai o cupom não fiscal.`, { duration: 8000 })
     }
+    return null
   }
 
-  /** Repetir a emissão após rejeição ou falha (a janela só oferece quando não há nota em aberto). */
-  async function tentarNfceDeNovo() {
-    if (!emissao || ocupadoRef.current) return
-    ocupadoRef.current = true
-    try {
-      await emitirNfce(emissao)
-    } finally {
-      ocupadoRef.current = false
-    }
-  }
-
-  /** NFC-e com resultado desconhecido: pergunta à SEFAZ pela chave antes de qualquer nova tentativa. */
-  async function consultarNfce() {
-    if (!emissao?.nfce || ocupadoRef.current) return
-    ocupadoRef.current = true
-    const base = emissao
-    const documentoId = emissao.nfce.id
-    setEmissao({ ...base, fase: 'consultando' })
-    try {
-      const { data } = await api.post<Nfce>(`/fiscal/nfce/documentos/${documentoId}/consultar`, null,
-        { silent: true, timeout: TIMEOUT_SEFAZ_MS } as never)
-      resolverEmissao(base, data, data.mensagem)
-    } catch (e) {
-      setEmissao({ ...base, fase: 'falhou', erro: mensagemDeErro(e) })
-    } finally {
-      ocupadoRef.current = false
-    }
-  }
-
-  /** A operadora desiste da NFC-e: a venda já está gravada e sai o comprovante não fiscal. */
-  function concluirSemNfce() {
-    if (!emissao || ocupadoRef.current) return
-    const { venda: v, pagamentos } = emissao
-    setEmissao(null)
-    toast(`Venda #${v.id} concluída sem NFC-e.`, { icon: 'ℹ️' })
-    concluirComprovante({ venda: v, pagamentos, nfce: null })
-  }
-
-  /**
-   * Fecha a venda (itens, pagamentos e financeiro gravados, como sempre) e segue pela modalidade
-   * escolhida: não fiscal imprime o comprovante; fiscal só conclui com a NFC-e autorizada.
-   * Usado no pagamento normal e após a autorização do admin (fiado acima do limite).
-   */
-  async function finalizarVenda(pagamentos: PagamentoDTO[], escolha: EscolhaNota, autorizacao?: { login: string; senha: string }) {
+  /** Fecha a venda e trata o comprovante. Usado no pagamento normal e após a autorização do admin. */
+  async function finalizarVenda(pagamentos: PagamentoDTO[], autorizacao?: { login: string; senha: string }, escolha?: EscolhaNota) {
     const vendaFechada = await fecharVenda(pagamentos, autorizacao)
     setShowPagto(false)
     setPerguntarCpf(null)
-    if (!vendaFechada) return
-    if (escolha.emitir) {
-      await emitirNfce({ venda: vendaFechada, pagamentos, documento: escolha.documento })
-    } else {
-      concluirComprovante({ venda: vendaFechada, pagamentos, nfce: null })
+    if (vendaFechada) {
+      const nfce = escolha?.emitir ? await emitirNfce(vendaFechada.id, escolha.documento) : null
+      const cupom = { venda: vendaFechada, pagamentos, nfce }
+      setUltimoCupom(cupom)
+      if (configCupom?.imprimirAutomatico) {
+        try { imprimirComprovante(cupom.venda, nomeOperador ?? '', configCupom, pagamentos, nfce ? 1 : configCupom.vias, nfce) }
+        catch { toast.error('Não foi possível imprimir o comprovante.') }
+      } else {
+        setPerguntarImpressao(true)
+      }
     }
   }
 
-  async function concluirPagamento(pagamentos: PagamentoDTO[], escolha: EscolhaNota) {
-    if (ocupadoRef.current) return
-    ocupadoRef.current = true
-    try {
-      await finalizarVenda(pagamentos, escolha)
-    } catch (e) {
-      setPerguntarCpf(null)
-      if (e instanceof LimiteExcedidoError) setLimitePendente({ pagamentos, info: e.info, escolha })
-    } finally {
-      ocupadoRef.current = false
-    }
-  }
-
-  /** Botões do pagamento: impressora (F10) fecha não fiscal; NFC-e (F11) pergunta o CPF antes de fechar. */
-  function confirmarPagamento(pagamentos: PagamentoDTO[], modalidade: ModalidadeVenda) {
-    if (modalidade === 'FISCAL') {
+  /** Do pagamento: com NFC-e ligada, pergunta "CPF na nota?" antes de fechar. */
+  async function confirmarPagamento(pagamentos: PagamentoDTO[], escolha?: EscolhaNota) {
+    if (situacaoNfce?.emitirNfce && !escolha) {
       setPerguntarCpf(pagamentos)
       return
     }
-    concluirPagamento(pagamentos, { emitir: false })
+    try {
+      await finalizarVenda(pagamentos, undefined, escolha)
+    } catch (e) {
+      setPerguntarCpf(null)
+      if (e instanceof LimiteExcedidoError) setLimitePendente({ pagamentos, info: e.info, escolha })
+    }
   }
 
   function imprimirUltimo() {
@@ -317,7 +218,7 @@ export default function PDVPage() {
 
   // Deixa a comanda atual em espera (continua aberta nas abas) e volta à tela inicial do PDV
   function sairDaComandaAberta() {
-    if (showPagto || limitePendente || emissao) return
+    if (showPagto || limitePendente) return
     sairDaComanda()
     buscaRef.current?.focus()
   }
@@ -328,7 +229,7 @@ export default function PDVPage() {
   // ↑ ↓ ou PgUp PgDn = escolher o item.
   // As setas ficam de fora nos campos: na busca, elas navegam a lista de produtos.
   function atalhoDoItem(e: KeyboardEvent) {
-    if (showPagto || limitePendente || emissao || pesando || perguntarImpressao || showNovaComanda || showFechar || quantificando) return
+    if (showPagto || limitePendente || pesando || perguntarImpressao || showNovaComanda || showFechar || quantificando) return
     const el = document.activeElement
     const emCampo = Boolean(el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
     const sobe = e.key === 'PageUp' || (e.key === 'ArrowUp' && !emCampo)
@@ -405,7 +306,7 @@ export default function PDVPage() {
   // F2 = Buscar produto, F4 = Sair da comanda, F9 = Cancelar venda, F10 = Finalizar.
   // Com uma janela aberta eles ficam desligados: no pagamento, F1–F6 e F9 escolhem a forma.
   function atalhoDaTela(e: KeyboardEvent) {
-    const janelaAberta = showPagto || limitePendente || emissao || pesando || perguntarImpressao || showNovaComanda
+    const janelaAberta = showPagto || limitePendente || pesando || perguntarImpressao || showNovaComanda
       || showFechar || excluindo || descontando || quantificando || cancelando
     if (janelaAberta) return
     if (e.key === 'F4') { e.preventDefault(); sairRef.current() }
@@ -435,7 +336,7 @@ export default function PDVPage() {
       if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return // evita lançar em dobro
       adicionarItem(codigo)
     },
-    enabled: !showPagto && !emissao && !semCaixa && !pesando && !perguntarImpressao && !descontando && !quantificando && !excluindo && !cancelando,
+    enabled: !showPagto && !semCaixa && !pesando && !perguntarImpressao && !descontando && !quantificando && !excluindo && !cancelando,
   })
 
   const handleAbrirCaixa = async () => {
@@ -823,34 +724,19 @@ export default function PDVPage() {
         <ModalPagamento
           totalVenda={totalVenda}
           vendaId={venda?.id}
-          onConfirmar={confirmarPagamento}
+          onConfirmar={pagamentos => confirmarPagamento(pagamentos)}
           onCancelar={() => setShowPagto(false)}
           pausado={perguntarCpf !== null}
-          nfceHabilitada={situacaoNfce?.emitirNfce ?? false}
-          nfceObrigatoria={Boolean(situacaoNfce?.emitirNfce && situacaoNfce.modo === 'TODAS')}
         />
       )}
 
-      {/* NFC-e escolhida no pagamento: "CPF na nota?" antes de fechar a venda */}
-      {perguntarCpf && (
+      {/* NFC-e: "CPF na nota?" antes de fechar a venda */}
+      {perguntarCpf && situacaoNfce && (
         <CpfNaNotaModal
+          modo={situacaoNfce.modo}
           documentoInicial={venda?.cliente?.nome !== 'CONSUMIDOR' ? venda?.cliente?.cpfCnpj : undefined}
-          onEmitir={documento => concluirPagamento(perguntarCpf, { emitir: true, documento })}
+          onEscolher={escolha => confirmarPagamento(perguntarCpf, escolha)}
           onVoltar={() => setPerguntarCpf(null)}
-        />
-      )}
-
-      {/* NFC-e em emissão: a venda fiscal só conclui com a autorização da SEFAZ */}
-      {emissao && (
-        <EmissaoNfceModal
-          vendaId={emissao.venda.id}
-          total={emissao.venda.total ?? 0}
-          fase={emissao.fase}
-          nfce={emissao.nfce}
-          erro={emissao.erro}
-          onTentarNovamente={tentarNfceDeNovo}
-          onConsultar={consultarNfce}
-          onConcluirNaoFiscal={concluirSemNfce}
         />
       )}
 
@@ -863,7 +749,7 @@ export default function PDVPage() {
           onAutorizar={async (login, senha) => {
             setAutorizando(true)
             try {
-              await finalizarVenda(limitePendente.pagamentos, limitePendente.escolha, { login, senha })
+              await finalizarVenda(limitePendente.pagamentos, { login, senha }, limitePendente.escolha)
               setLimitePendente(null)
             } catch {
               /* credencial inválida/bloqueio: o aviso já foi mostrado; o modal fica aberto para tentar de novo */
