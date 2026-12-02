@@ -1,0 +1,31 @@
+SysFlex Agente TEF — instalação no computador do caixa
+======================================================
+
+O agente liga o PDV do SysFlex (no navegador) ao pinpad, pelo CliSiTef.
+
+1. Ligue o pinpad no USB e confira no Gerenciador de Dispositivos que ele aparece em
+   "Portas (COM e LPT)" (ex.: "Dispositivo Serial USB (COM7)").
+
+2. Descompacte este pacote e rode, no PowerShell como administrador:
+       powershell -ExecutionPolicy Bypass -File .\instalar.ps1
+   O agente é instalado em C:\Program Files\SysFlexTEF e abre junto com o Windows.
+
+3. Configure C:\ProgramData\SysFlexTEF\agente-tef.properties (abre no Bloco de Notas).
+   Ele começa em modo SIMULADO, que não cobra nada e serve para testar o PDV.
+
+4. Para cobrar de verdade:
+   a. Copie o kit do CliSiTef (CliSiTef64I.dll, CliSiTef.ini e os demais arquivos do kit)
+      para C:\ProgramData\SysFlexTEF\clisitef
+   b. No CliSiTef.ini, configure a porta do pinpad conforme o manual do kit.
+   c. No agente-tef.properties: modo=SITEF, sitef.ip, sitef.loja, sitef.terminal,
+      cnpj.loja e cnpj.software-house.
+   d. Reinicie o computador.
+
+5. No SysFlex: Administração > Maquininhas > Nova maquininha
+       Adquirente: Sicredi
+       Integração: Agente local (TEF)
+       Endereço do agente: http://127.0.0.1:17580
+   No primeiro pagamento, o Chrome pode perguntar se o site pode acessar dispositivos da
+   rede local: responda Permitir.
+
+Logs: C:\ProgramData\SysFlexTEF\logs
