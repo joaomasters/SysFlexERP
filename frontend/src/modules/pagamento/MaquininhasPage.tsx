@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { Plus, Pencil, Lock, KeyRound, AlertTriangle, Plug, Copy, Smartphone, BookOpen } from 'lucide-react'
+import { Plus, Pencil, Lock, KeyRound, AlertTriangle, Plug, Copy, Smartphone, BookOpen, Settings2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { api } from '@/shared/api/axios'
 import { urlPublicaApi } from '@/shared/api/ambiente'
@@ -16,6 +16,7 @@ import {
 import ProvedorConfigModal from './components/ProvedorConfigModal'
 import TerminalModal from './components/TerminalModal'
 import DispositivosModal from './components/DispositivosModal'
+import FuncoesTefModal from './components/FuncoesTefModal'
 
 export default function MaquininhasPage() {
   const { podeVer, podeCriar, podeEditar } = usePermissao()
@@ -23,6 +24,7 @@ export default function MaquininhasPage() {
   const [editandoProvedor, setEditandoProvedor] = useState<ProvedorConfig | null>(null)
   const [editandoTerminal, setEditandoTerminal] = useState<Partial<TerminalPagamento> | null>(null)
   const [dispositivosDe, setDispositivosDe] = useState<ProvedorConfig | null>(null)
+  const [funcoesTef, setFuncoesTef] = useState<TerminalPagamento | null>(null)
   const [testes, setTestes] = useState<Record<string, TesteConexao>>({})
 
   const { data: provedores = [], isLoading: carregandoProvedores } = useQuery<ProvedorConfig[]>({
@@ -203,6 +205,12 @@ export default function MaquininhasPage() {
                     <StatusBadge tone={t.ativo ? 'success' : 'neutral'}>{t.ativo ? 'Ativa' : 'Inativa'}</StatusBadge>
                   </TD>
                   <TD align="right">
+                    {t.modoIntegracao === 'AGENTE_LOCAL' && t.agenteUrl && (
+                      <Button variant="ghost" size="sm" onClick={() => setFuncoesTef(t)}
+                        title="Funções TEF: cancelamento de cartão e reimpressão (neste computador)">
+                        <Settings2 size={15} />
+                      </Button>
+                    )}
                     {podeEditar('MAQUININHAS') && (
                       <Button variant="ghost" size="sm" onClick={() => setEditandoTerminal(t)} title="Editar">
                         <Pencil size={15} />
@@ -251,6 +259,8 @@ export default function MaquininhasPage() {
       {editandoProvedor && (
         <ProvedorConfigModal provedor={editandoProvedor} onClose={() => setEditandoProvedor(null)} />
       )}
+      {funcoesTef && <FuncoesTefModal terminal={funcoesTef} onClose={() => setFuncoesTef(null)} />}
+
       {editandoTerminal && (
         <TerminalModal
           terminal={editandoTerminal}
