@@ -79,7 +79,7 @@ test.describe('PDV: atalhos do pagamento', () => {
         await page.keyboard.press('F8')
         // Venda quitada: o pagamento entra na lista e o painel do cartão sai
         await expect(page.getByText(/NSU 123456/)).toBeVisible()
-        await expect(page.getByRole('button', { name: 'Finalizar venda não fiscal' })).toBeEnabled()
+        await expect(page.getByRole('button', { name: 'Finalizar Venda' })).toBeEnabled()
     })
 
     test('Deve cobrar no voucher (vale) com F9 na maquininha que aceita voucher', async ({ page, request }) => {
@@ -157,8 +157,7 @@ test.describe('PDV: atalhos do pagamento', () => {
         await page.keyboard.press('F1')
         await page.getByRole('button', { name: 'R$ 10,00' }).click()
         await page.keyboard.press('F8')
-        await expect(page.getByText('Troco a devolver: R$ 0,10')).toBeVisible()
-        await expect(page.getByRole('button', { name: 'Finalizar venda não fiscal' })).toBeEnabled()
+        await expect(page.getByRole('button', { name: /Finalizar Venda · Troco R\$ 0,10/ })).toBeEnabled()
         for (const forma of ['DEBITO', 'CREDITO', 'VOUCHER', 'DINHEIRO']) {
             await expect(page.getByText(forma, { exact: true })).toBeVisible()
         }
@@ -191,8 +190,7 @@ test.describe('PDV: troco e quantidade', () => {
         await expect(page.getByText('R$ 30,10').first()).toBeVisible()
 
         await page.keyboard.press('F8')
-        await expect(page.getByText('Troco a devolver: R$ 30,10')).toBeVisible()
-        await expect(page.getByRole('button', { name: 'Finalizar venda não fiscal' })).toBeEnabled()
+        await expect(page.getByRole('button', { name: /Finalizar Venda · Troco R\$ 30,10/ })).toBeEnabled()
         await page.keyboard.press('F10')
         await expect(page.getByText('Imprimir o comprovante para o cliente?')).toBeVisible()
     })
