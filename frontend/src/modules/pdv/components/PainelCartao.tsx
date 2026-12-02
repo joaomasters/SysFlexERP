@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CheckCircle, XCircle, Loader2, AlertTriangle, RefreshCw, CreditCard, Keyboard } from 'lucide-react'
+import { CheckCircle, XCircle, Loader2, AlertTriangle, RefreshCw, CreditCard, Keyboard, Printer } from 'lucide-react'
 import { api } from '@/shared/api/axios'
 import { formatBRL } from '@/shared/utils/mask'
 import { CurrencyInput } from '@/shared/components/ui'
 import type { PagamentoDTO } from '@/types/venda'
 import { ROTULO_PROVEDOR, type TerminalPagamento, type TransacaoTerminal } from '@/types/pagamento'
+import {
+  ESTADOS_FINAIS, ErroAgente, cancelarTef, confirmarTef, consultarTef, imprimirComprovante, iniciarTef,
+  responderTef, statusAgente, type TransacaoTef,
+} from '@/modules/pagamento/agenteTef'
+import InteracaoTef from '@/modules/pagamento/components/InteracaoTef'
 
 /*
  Pagamento com cartão no PDV (tema escuro do console de operação).
@@ -14,7 +19,9 @@ import { ROTULO_PROVEDOR, type TerminalPagamento, type TransacaoTerminal } from 
   - API_NUVEM:    backend envia para a maquininha (Mercado Pago Point / Stone Connect / Veloce Smart TEF);
                   aqui só fazemos polling da transação até sair de PENDENTE.
   - AGENTE_LOCAL: o navegador chama o agente TEF do computador (contrato em
-                  docs/MAQUININHAS.md) e repassa a resposta ao backend.
+                  docs/MAQUININHAS.md) e repassa a resposta ao backend. Com o SysFlex Agente TEF
+                  (SiTef/pinpad), o painel mostra as mensagens e perguntas do SiTef e só confirma a
+                  transação no SiTef depois que o SysFlex registrou o pagamento.
   - MANUAL:       operador passa na maquininha e confirma, digitando NSU/autorização.
   - Sem terminal cadastrado: registro manual "livre" (comportamento antigo).
 
@@ -23,12 +30,13 @@ import { ROTULO_PROVEDOR, type TerminalPagamento, type TransacaoTerminal } from 
 */
 
 type Metodo = 'DEBITO' | 'CREDITO' | 'PIX' | 'VOUCHER'
-type Estado = 'idle' | 'enviando' | 'aguardando' | 'confirmar_manual' | 'negado' | 'erro_agente'
+type Estado = 'idle' | 'enviando' | 'aguardando' | 'tef' | 'confirmar_manual' | 'negado' | 'erro_agente'
 
 const SEM_TERMINAL = 0
 const STORAGE_TERMINAL = 'sysflex_pdv_terminal_id'
 const INTERVALO_POLLING_MS = 2500
 const TIMEOUT_AGENTE_MS = 120_000
+const INTERVALO_TEF_MS = 500
 
 interface Props {
   metodo: Metodo
@@ -65,6 +73,11 @@ export default function PainelCartao({ metodo, valor, maximo, setValor, vendaId,
   const [autorizacao, setAutorizacao] = useState('')
   // Pagamento dividido: o último cartão aprovado fica à vista enquanto o painel já espera o próximo
   const [ultimoAprovado, setUltimoAprovado] = useState('')
+  // SiTef: estado da transação no agente e comprovantes do último cartão aprovado
+  const [tef, setTef] = useState<TransacaoTef | null>(null)
+  const [tefEnviando, setTefEnviando] = useState(false)
+  const [comprovante, setComprovante] = useState<{ cliente?: string; loja?: string } | null>(null)
+  const tefLoopRef = useRef<{ parar: boolean } | null>(null)
   const acimaDoMaximo = valor > maximo + 0.009
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   // Transações já repassadas como pagamento: o polling pode ver APROVADA mais
@@ -82,7 +95,7 @@ export default function PainelCartao({ metodo, valor, maximo, setValor, vendaId,
   })[metodo])
   const terminal = compativeis.find(t => t.id === terminalId) ?? null
   const maxParcelas = terminal ? terminal.maxParcelas : 12
-  const ocupado = estado === 'enviando' || estado === 'aguardando' || estado === 'confirmar_manual' || estado === 'erro_agente'
+  const ocupado = estado === 'enviando' || estado === 'aguardando' || estado === 'tef' || estado === 'confirmar_manual' || estado === 'erro_agente'
 
   // Escolha inicial: o último terminal usado NESTE computador, senão o primeiro compatível.
   useEffect(() => {
@@ -103,6 +116,10 @@ export default function PainelCartao({ metodo, valor, maximo, setValor, vendaId,
     if (pollRef.current) {
       clearInterval(pollRef.current)
       pollRef.current = null
+    }
+    if (tefLoopRef.current) {
+      tefLoopRef.current.parar = true
+      tefLoopRef.current = null
     }
   }
 
@@ -151,6 +168,8 @@ export default function PainelCartao({ metodo, valor, maximo, setValor, vendaId,
     const valorCentavos = Math.round(valor * 100) / 100
     if (!valorCentavos || acimaDoMaximo) return
     setUltimoAprovado('')
+    setComprovante(null)
+    setTef(null)
 
     // Sem maquininha cadastrada: registro manual livre (sem transação no backend)
     if (terminalId === SEM_TERMINAL || !terminal) {
@@ -202,8 +221,139 @@ export default function PainelCartao({ metodo, valor, maximo, setValor, vendaId,
     }
   }
 
-  /** Contrato do agente local: POST {agenteUrl}/transaction — ver docs/MAQUININHAS.md */
+  /** Agente local: o SysFlex Agente TEF (SiTef) se ele responder no /status, senão o contrato simples. */
   async function cobrarNoAgente(t: TransacaoTerminal) {
+    try {
+      if (await statusAgente(t.agenteUrl ?? '')) { await cobrarNoSitef(t); return }
+    } catch (e: unknown) {
+      if (!(e instanceof ErroAgente && e.status)) {
+        setEstado('erro_agente')
+        setMensagem(`Agente TEF não respondeu em ${t.agenteUrl}. Verifique se ele está instalado e aberto neste computador.`)
+        return
+      }
+      // respondeu, mas não é o SysFlex Agente TEF: segue no contrato simples
+    }
+    await cobrarNoAgenteSimples(t)
+  }
+
+  // ── SysFlex Agente TEF (CliSiTef + pinpad) ────────────────────────────────
+
+  const referenciaTef = (t: TransacaoTerminal) => `SYSFLEX-TT-${t.id}`
+
+  async function cobrarNoSitef(t: TransacaoTerminal) {
+    const url = t.agenteUrl ?? ''
+    if (t.tipo !== 'DEBITO' && t.tipo !== 'CREDITO') {
+      setEstado('negado')
+      setMensagem('O agente TEF cobra só débito e crédito.')
+      return
+    }
+    setEstado('tef')
+    setMensagem('')
+    try {
+      // a mesma referência devolve a transação que já está no pinpad (ex.: "Tentar de novo")
+      setTef(await iniciarTef(url, {
+        referencia: referenciaTef(t), tipo: t.tipo, valorCentavos: Math.round(t.valor * 100),
+        parcelas: t.parcelas, cupomFiscal: String(t.vendaId),
+      }))
+    } catch (e: unknown) {
+      setEstado('erro_agente')
+      setMensagem(e instanceof Error ? e.message : 'Falha ao chamar o agente TEF')
+      return
+    }
+    await acompanharTef(t)
+  }
+
+  async function acompanharTef(t: TransacaoTerminal) {
+    const url = t.agenteUrl ?? ''
+    if (tefLoopRef.current) tefLoopRef.current.parar = true
+    const loop = { parar: false }
+    tefLoopRef.current = loop
+    let falhas = 0
+    while (!loop.parar) {
+      await new Promise(r => setTimeout(r, INTERVALO_TEF_MS))
+      if (loop.parar) return
+      let x: TransacaoTef
+      try {
+        x = await consultarTef(url, referenciaTef(t))
+        falhas = 0
+      } catch {
+        if (++falhas < 10) continue
+        tefLoopRef.current = null
+        setEstado('erro_agente')
+        setMensagem('O agente TEF parou de responder durante a cobrança.')
+        return
+      }
+      if (loop.parar) return
+      setTef(x)
+      if (ESTADOS_FINAIS.includes(x.estado)) {
+        tefLoopRef.current = null
+        await concluirTef(t, x)
+        return
+      }
+    }
+  }
+
+  /**
+   * Fim da transação no SiTef. Aprovada: registra no SysFlex, confirma no SiTef e só então lança o
+   * pagamento na venda. Se o SysFlex não registrar, desfaz no SiTef: o cliente não fica cobrado sem a venda.
+   */
+  async function concluirTef(t: TransacaoTerminal, x: TransacaoTef) {
+    const url = t.agenteUrl ?? ''
+    const bruta = JSON.stringify({ referencia: x.referencia, estado: x.estado, mensagem: x.mensagem, resultado: x.resultado })
+    const respostaBruta = bruta.length <= 20000 ? bruta
+      : JSON.stringify({ referencia: x.referencia, estado: x.estado, resultado: { ...x.resultado, comprovanteCliente: undefined, comprovanteLoja: undefined } })
+
+    if (x.estado !== 'APROVADA') {
+      await registrarResultado(t.id, { aprovada: false, mensagem: x.mensagem ?? 'Transação não aprovada', respostaBruta })
+      return
+    }
+    let registrada: TransacaoTerminal
+    try {
+      registrada = (await api.post<TransacaoTerminal>(`/pagamento/transacoes/${t.id}/resultado`, {
+        aprovada: true, nsu: x.resultado.nsu ?? null, autorizacao: x.resultado.autorizacao ?? null,
+        bandeira: x.resultado.bandeira?.slice(0, 30) ?? null, respostaBruta,
+      })).data
+    } catch (e: unknown) {
+      await confirmarTef(url, x.referencia, false).catch(() => undefined)
+      setEstado('negado')
+      setMensagem(`${mensagemDeErro(e, 'O SysFlex não registrou o pagamento')}. A transação foi desfeita no SiTef: cobre de novo.`)
+      return
+    }
+    if (registrada.status !== 'APROVADA') {
+      await confirmarTef(url, x.referencia, false).catch(() => undefined)
+      aplicar(registrada)
+      return
+    }
+    try {
+      await confirmarTef(url, x.referencia, true)
+    } catch (e: unknown) {
+      setEstado('negado')
+      setMensagem(`O SiTef não confirmou o pagamento (${e instanceof Error ? e.message : 'sem resposta'}). `
+        + 'Ele será desfeito no SiTef: cobre de novo.')
+      return
+    }
+    setComprovante({ cliente: x.resultado.comprovanteCliente, loja: x.resultado.comprovanteLoja })
+    aplicar(registrada)
+  }
+
+  async function responderSitef(perguntaId: number, valor: string) {
+    if (!transacao) return
+    setTefEnviando(true)
+    try {
+      setTef(await responderTef(transacao.agenteUrl ?? '', referenciaTef(transacao), perguntaId, valor))
+    } catch { /* pergunta já respondida ou expirada: o acompanhamento mostra o estado atual */ }
+    finally { setTefEnviando(false) }
+  }
+
+  async function cancelarSitef() {
+    if (!transacao) return
+    try {
+      setTef(await cancelarTef(transacao.agenteUrl ?? '', referenciaTef(transacao)))
+    } catch { /* o acompanhamento mostra o estado atual */ }
+  }
+
+  /** Contrato simples (agentes de terceiros): POST {agenteUrl}/transaction — ver docs/MAQUININHAS.md */
+  async function cobrarNoAgenteSimples(t: TransacaoTerminal) {
     let resposta: Record<string, unknown>
     try {
       const resp = await fetch(`${t.agenteUrl}/transaction`, {
@@ -391,6 +541,15 @@ export default function PainelCartao({ metodo, valor, maximo, setValor, vendaId,
           {estado === 'idle' && ultimoAprovado && (
             <p className="text-xs text-success-700 flex items-center gap-1.5">
               <CheckCircle size={14} className="shrink-0" /> {ultimoAprovado}
+              {comprovante && (comprovante.cliente || comprovante.loja) && (
+                <button
+                  type="button"
+                  onClick={() => imprimirComprovante(comprovante.cliente, comprovante.loja)}
+                  className="ml-auto shrink-0 flex items-center gap-1 text-primary-600 hover:underline"
+                >
+                  <Printer size={13} /> Imprimir comprovante
+                </button>
+              )}
             </p>
           )}
           {acimaDoMaximo && (
@@ -431,6 +590,16 @@ export default function PainelCartao({ metodo, valor, maximo, setValor, vendaId,
             </button>
           )}
         </div>
+      )}
+
+      {estado === 'tef' && (
+        <InteracaoTef
+          transacao={tef}
+          aguardando={`Enviando ${formatBRL(valor)} para o pinpad...`}
+          enviando={tefEnviando}
+          onResponder={responderSitef}
+          onCancelar={cancelarSitef}
+        />
       )}
 
       {estado === 'confirmar_manual' && (

@@ -82,7 +82,7 @@ Se a Stone fornecer um TEF instalado no computador (maquininha ligada por USB ou
 A Sicredi **não oferece API em nuvem própria**. Há três caminhos:
 
 - **Máquina Smart (Ingenico Axium DX8000) com o app Smart TEF da Veloce:** integração em nuvem, sem instalar nada no caixa. Veja a seção 5a.
-- **Agente local (TEF):** peça à Sicredi o TEF homologado para PDV (normalmente via PayGo ou SiTef), instale no computador do caixa junto com o agente da seção 6 e cadastre a maquininha em modo **Agente local**.
+- **Pinpad USB (ex.: Gertec PPC940) com SiTef:** o pinpad liga no computador do caixa e cobra pelo **SysFlex Agente TEF** + CliSiTef. Veja a seção 5b.
 - **Manual:** cadastre em modo **Manual**. O operador passa o cartão na maquininha e informa NSU e autorização no PDV.
 
 Em **Maquininhas → Sicredi → Configurar**, basta marcar como ativa e, se quiser, preencher o código do estabelecimento (campo informativo).
@@ -118,7 +118,80 @@ O resultado volta de dois jeitos: a Veloce chama `…/api/pagamento/webhook/velo
 
 ---
 
+### 5b. Pinpad Sicredi (Gertec PPC940 USB) via SiTef: SysFlex Agente TEF
+
+O pinpad só lê o cartão e a senha. Quem fala com o banco é o **CliSiTef** (biblioteca da Fiserv/Software
+Express) instalado no computador do caixa. O **SysFlex Agente TEF** (pasta `agente-tef/` do repositório) liga
+o PDV, que roda no navegador, ao CliSiTef:
+
+```
+PDV (navegador) ⇄ SysFlex Agente TEF (127.0.0.1:17580) ⇄ CliSiTef ⇄ pinpad (USB/COM) ⇄ SiTef ⇄ Sicredi
+```
+
+**O que vem de fora (não está no repositório):**
+
+| Item | Quem fornece |
+|---|---|
+| Kit do CliSiTef para Windows 64 bits (`CliSiTef64I.dll`, `CliSiTef.ini` e demais arquivos) e documentação | Fiserv / Software Express, para a software house (JGP Tecnologia) |
+| SiTef de homologação e roteiro de homologação da automação comercial | Fiserv / Software Express |
+| Endereço do SiTef, código da loja e código de terminal de cada caixa | Sicredi (ou o provedor SiTef da loja) |
+
+Esses dados ficam só no arquivo de configuração do computador do caixa. Não vão para o SysFlex, para o
+repositório nem para conversas.
+
+**Gerar o pacote** (na máquina de desenvolvimento, com JDK 17+ e Maven):
+
+```powershell
+cd agente-tef
+.\empacotar.ps1 -Mvn C:\caminho\mvn.cmd -Jdk "C:\Program Files\Eclipse Adoptium\jdk-21..."
+# → agente-tef\target\SysFlexTEF-1.0.0.zip (programa com Java embutido + instalar.ps1 + LEIA-ME.txt)
+```
+
+**Instalar no caixa:**
+
+1. Ligue o pinpad no USB. No Gerenciador de Dispositivos ele aparece em *Portas (COM e LPT)* como
+   "Dispositivo Serial USB (COMx)".
+2. Descompacte o zip e rode, no PowerShell como administrador: `powershell -ExecutionPolicy Bypass -File .\instalar.ps1`.
+   O agente vai para `C:\Program Files\SysFlexTEF`, abre junto com o Windows e começa em modo **SIMULADO**
+   (não cobra nada).
+3. Teste o PDV em modo simulado. Valor terminado em **,05** é negado e em **,07** faz uma pergunta ao caixa.
+4. Para cobrar de verdade:
+   - copie o kit do CliSiTef para `C:\ProgramData\SysFlexTEF\clisitef` e configure a porta do pinpad no
+     `CliSiTef.ini`, conforme o manual do kit;
+   - em `C:\ProgramData\SysFlexTEF\agente-tef.properties` preencha `modo=SITEF`, `sitef.ip`, `sitef.loja`,
+     `sitef.terminal`, `cnpj.loja` e `cnpj.software-house`;
+   - reinicie o computador.
+
+**No SysFlex:** *Maquininhas → Nova maquininha*, adquirente **Sicredi**, integração **Agente local (TEF)**,
+endereço `http://127.0.0.1:17580`. No primeiro uso, o Chrome pode pedir permissão para o site acessar a rede
+local: responda **Permitir**.
+
+**Como a cobrança corre:**
+
+- O PDV manda a cobrança ao agente, que conduz o CliSiTef e repassa ao painel do cartão as mensagens
+  ("Insira o cartão", "Digite a senha") e as perguntas do SiTef (menus, sim/não, campos). No menu, as teclas
+  numéricas escolhem a opção; na pergunta sim/não, **S** e **N**.
+- "À vista / parcelado pelo estabelecimento" e o número de parcelas são respondidos sozinhos, com o que o
+  caixa escolheu no PDV.
+- **Confirmação:** aprovada no SiTef, o PDV registra no SysFlex e só então confirma no SiTef. Se o SysFlex
+  não registrar, ou se o navegador fechar antes da confirmação, a transação é **desfeita** no SiTef (antes
+  da próxima cobrança, ou quando o agente reabrir). O cliente nunca fica cobrado sem a venda.
+- Depois de aprovado, o painel oferece **Imprimir comprovante** (via do cliente e do estabelecimento). Os
+  comprovantes também ficam guardados na transação (`resposta_bruta`).
+- **Funções administrativas** (cancelamento de cartão, reimpressão e o que mais o menu do SiTef oferecer): em
+  *Maquininhas*, botão de engrenagem na linha do pinpad. Precisa ser aberto no computador do pinpad. O
+  cancelamento devolve o valor no cartão, mas não altera a venda no SysFlex.
+
+**Antes de produção:** passe o roteiro de homologação da Fiserv com o SiTef de homologação. Os códigos de
+campo e de retorno usados pelo agente estão em `MotorTef` (constantes `CAMPO_*`) e em `Mensagens`; ajuste-os
+se o manual do kit indicar diferente. Logs: `C:\ProgramData\SysFlexTEF\logs`.
+
 ## 6. Contrato do agente local (TEF)
+
+Há dois contratos. O PDV chama `GET {agenteUrl}/status`: se a resposta tiver `"protocolo": 2`, usa o
+protocolo 2 do SysFlex Agente TEF (6b). Senão, usa o contrato simples (6a), para agentes de terceiros.
+
+### 6a. Contrato simples
 
 O PDV roda no navegador e chama um programa no próprio computador do caixa. Qualquer agente que siga este contrato funciona: uma ponte para o TEF da Stone, da Sicredi, PayGo, SiTef etc.
 
@@ -157,6 +230,25 @@ Requisitos do agente:
 
 Se o agente não responder, o PDV oferece **Tentar de novo**, **Concluir manualmente** (o operador digita o comprovante) ou **Cancelar**.
 
+### 6b. Protocolo 2 (SysFlex Agente TEF)
+
+Só em `127.0.0.1`. Requisições de origens fora da lista `origens` recebem 403.
+
+| Rota | Corpo | Para quê |
+|---|---|---|
+| `GET /status` | | `{protocolo: 2, versao, modo: SIMULADO\|SITEF, ocupado, pinpad: 1\|0\|null}` |
+| `POST /transacoes` | `{referencia, tipo: DEBITO\|CREDITO\|ADMINISTRATIVO, valorCentavos, parcelas, cupomFiscal}` | Inicia; a mesma referência devolve a transação existente. 409 se houver outra em andamento. |
+| `GET /transacoes/{referencia}` | | Estado atual (o PDV consulta a cada 0,5 s) |
+| `POST /transacoes/{referencia}/resposta` | `{perguntaId, valor}` | Responde à pergunta em aberto |
+| `POST /transacoes/{referencia}/cancelar` | | Interrompe a transação |
+| `POST /transacoes/{referencia}/confirmar` | `{confirmar: true\|false}` | Confirma ou desfaz uma aprovada |
+
+A transação traz `estado` (`EM_ANDAMENTO`, `AGUARDANDO_RESPOSTA`, `APROVADA`, `NEGADA`, `CANCELADA`, `ERRO`),
+`confirmacao` (`PENDENTE`, `CONFIRMADA`, `DESFEITA`), `mensagemOperador`, `mensagemCliente`, `titulo`,
+`pergunta` (`{id, tipo: MENU|SIM_NAO|CAMPO|TECLA, texto, opcoes, tamanhoMinimo, tamanhoMaximo, mascarado}`),
+`mensagem` (motivo de recusa ou erro) e `resultado` (`nsu`, `nsuSitef`, `autorizacao`, `bandeira`, `rede`,
+`comprovanteCliente`, `comprovanteLoja`, `codigoRetorno`). A referência das vendas é `SYSFLEX-TT-<id da transação>`.
+
 ---
 
 ## 7. Como fica no PDV
@@ -193,4 +285,5 @@ Se o agente não responder, o PDV oferece **Tentar de novo**, **Concluir manualm
 | Validação no fechamento da venda | `PdvService.fecharVenda` → `TransacaoTerminalService.validarParaPagamento` |
 | Tela de configuração | `frontend/src/modules/pagamento/MaquininhasPage.tsx` |
 | Painel de cartão no PDV | `frontend/src/modules/pdv/components/PainelCartao.tsx` |
+| SysFlex Agente TEF (SiTef/pinpad) | `agente-tef/` (Java 17 + JNA; `MotorTef` conduz o CliSiTef, `SimuladorCliSiTef` imita o CliSiTef nos testes e no modo SIMULADO); no PDV, `modules/pagamento/agenteTef.ts` e `components/InteracaoTef.tsx`; e2e em `playwright/tests/pagamento/agente-tef.spec.ts` (`E2E_AGENTE_TEF`) |
 | Veloce Smart TEF | `provedor/VeloceSmartTefProvedor.java`, migration `V32__provedor_veloce.sql`; testes com a Veloce falsa em `playwright/support/veloce-falso.mjs` (`PAGAMENTO_VELOCE_URL` no backend e `E2E_VELOCE_FALSO` no Playwright) |
