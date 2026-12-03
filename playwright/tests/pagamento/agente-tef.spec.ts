@@ -4,7 +4,7 @@ import type { APIRequestContext, Page } from '@playwright/test'
 
 // Precisa do SysFlex Agente TEF em modo SIMULADO rodando neste computador (agente-tef/, ver docs/MAQUININHAS.md),
 // com a origem do frontend de teste liberada em "origens". Ex.: E2E_AGENTE_TEF=http://127.0.0.1:17581
-// O frontend precisa ter sido iniciado com VITE_TEF_SITEF=true (chave da funcionalidade, shared/featureFlags.ts).
+// O backend precisa estar com a funcionalidade ligada: FUNCIONALIDADE_TEF_SITEF=true (funcionalidades.yml).
 const agente = process.env.E2E_AGENTE_TEF
 const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}` }
 
