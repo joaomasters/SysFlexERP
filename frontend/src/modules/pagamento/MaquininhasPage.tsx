@@ -17,6 +17,7 @@ import ProvedorConfigModal from './components/ProvedorConfigModal'
 import TerminalModal from './components/TerminalModal'
 import DispositivosModal from './components/DispositivosModal'
 import FuncoesTefModal from './components/FuncoesTefModal'
+import { TEF_SITEF_ATIVO } from '@/shared/featureFlags'
 
 export default function MaquininhasPage() {
   const { podeVer, podeCriar, podeEditar } = usePermissao()
@@ -205,7 +206,7 @@ export default function MaquininhasPage() {
                     <StatusBadge tone={t.ativo ? 'success' : 'neutral'}>{t.ativo ? 'Ativa' : 'Inativa'}</StatusBadge>
                   </TD>
                   <TD align="right">
-                    {t.modoIntegracao === 'AGENTE_LOCAL' && t.agenteUrl && (
+                    {TEF_SITEF_ATIVO && t.modoIntegracao === 'AGENTE_LOCAL' && t.agenteUrl && (
                       <Button variant="ghost" size="sm" onClick={() => setFuncoesTef(t)}
                         title="Funções TEF: cancelamento de cartão e reimpressão (neste computador)">
                         <Settings2 size={15} />
