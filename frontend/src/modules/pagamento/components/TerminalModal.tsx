@@ -7,6 +7,7 @@ import {
   ROTULO_MODO, ROTULO_PROVEDOR,
   type ModoIntegracao, type ProvedorConfig, type ProvedorPagamento, type TerminalPagamento,
 } from '@/types/pagamento'
+import { TEF_SITEF_ATIVO } from '@/shared/featureFlags'
 
 interface Props {
   /** {} = nova maquininha; com id = edição */
@@ -29,7 +30,7 @@ export default function TerminalModal({ terminal, provedores, onClose }: Props) 
   const [provedor, setProvedor] = useState<ProvedorPagamento>(terminal.provedor ?? 'MERCADO_PAGO')
   const [modo, setModo] = useState<ModoIntegracao>(terminal.modoIntegracao ?? 'API_NUVEM')
   const [identificador, setIdentificador] = useState(terminal.identificadorDispositivo ?? '')
-  const [agenteUrl, setAgenteUrl] = useState(terminal.agenteUrl ?? 'http://localhost:12345')
+  const [agenteUrl, setAgenteUrl] = useState(terminal.agenteUrl ?? (TEF_SITEF_ATIVO ? 'http://127.0.0.1:17580' : 'http://localhost:12345'))
   const [aceitaDebito, setAceitaDebito] = useState(terminal.aceitaDebito ?? true)
   const [aceitaCredito, setAceitaCredito] = useState(terminal.aceitaCredito ?? true)
   const [maxParcelas, setMaxParcelas] = useState(terminal.maxParcelas ?? 12)

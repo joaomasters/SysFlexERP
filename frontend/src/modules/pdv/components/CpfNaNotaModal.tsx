@@ -1,18 +1,11 @@
 import { useState } from 'react'
-import { FileText } from 'lucide-react'
-import type { ModoNfce } from '@/types/fiscal'
-
-/** O que o caixa decidiu: NFC-e (com ou sem CPF/CNPJ) ou só o cupom não fiscal. */
-export interface EscolhaNota {
-  emitir: boolean
-  documento?: string
-}
+import { ReceiptText } from 'lucide-react'
 
 interface Props {
-  modo: ModoNfce
   /** CPF/CNPJ do cliente da venda, quando houver */
   documentoInicial?: string
-  onEscolher: (escolha: EscolhaNota) => void
+  /** Só os dígitos do CPF/CNPJ, ou undefined para o consumidor não identificado. */
+  onEmitir: (documento?: string) => void
   onVoltar: () => void
 }
 
@@ -45,36 +38,30 @@ export function documentoValido(d: string) {
 }
 
 /**
- * "CPF na nota?" ao finalizar a venda (tema escuro do PDV). Enter confirma, Esc volta ao pagamento.
- * Sob demanda, Enter sem documento segue no cupom não fiscal; em "todas", emite sem identificar.
+ * "CPF na nota?" depois que a operadora escolheu finalizar com NFC-e. Enter confirma (em branco,
+ * emite para o consumidor não identificado); Esc volta ao pagamento sem fechar a venda.
  */
-export default function CpfNaNotaModal({ modo, documentoInicial, onEscolher, onVoltar }: Props) {
+export default function CpfNaNotaModal({ documentoInicial, onEmitir, onVoltar }: Props) {
   const [doc, setDoc] = useState(digitos(documentoInicial ?? ''))
   const [erro, setErro] = useState('')
-  const sobDemanda = modo === 'SOB_DEMANDA'
 
-  function confirmar(semDocumento = false) {
-    if (semDocumento || !doc) {
-      onEscolher(sobDemanda && !semDocumento ? { emitir: false } : { emitir: true })
-      return
-    }
+  function confirmar() {
+    if (!doc) { onEmitir(undefined); return }
     if (!documentoValido(doc)) {
       setErro(doc.length === 11 || doc.length === 14 ? 'CPF ou CNPJ inválido: confira os números.' : 'Digite os 11 dígitos do CPF ou os 14 do CNPJ.')
       return
     }
-    onEscolher({ emitir: true, documento: doc })
+    onEmitir(doc)
   }
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[60] p-4">
       <div role="dialog" aria-label="CPF na nota" className="bg-card border border-gray-200 rounded-2xl w-full max-w-sm p-6 space-y-4 text-gray-900">
         <div className="text-center space-y-1">
-          <FileText size={30} className="mx-auto text-success-700" />
-          <h2 className="text-lg font-bold">CPF na nota?</h2>
+          <ReceiptText size={30} className="mx-auto text-primary-600" />
+          <h2 className="text-lg font-bold">NFC-e · CPF na nota?</h2>
           <p className="text-xs text-gray-500">
-            {sobDemanda
-              ? 'Digite o CPF para emitir a NFC-e (Nota Paraná). Sem CPF, sai o cupom não fiscal.'
-              : 'Digite o CPF ou CNPJ do cliente, ou deixe em branco.'}
+            Digite o CPF ou CNPJ do cliente, ou deixe em branco para emitir sem identificar.
           </p>
         </div>
         <input
@@ -88,22 +75,17 @@ export default function CpfNaNotaModal({ modo, documentoInicial, onEscolher, onV
             if (e.key === 'Enter') { e.preventDefault(); confirmar() }
             if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onVoltar() }
           }}
-          className="w-full bg-gray-100 border border-gray-300 rounded-xl px-4 py-3 text-xl text-center font-bold tabular-nums tracking-wide focus:outline-none focus:border-success-500"
+          className="w-full bg-gray-100 border border-gray-300 rounded-xl px-4 py-3 text-xl text-center font-bold tabular-nums tracking-wide focus:outline-none focus:border-primary-500"
         />
         {erro && <p className="text-sm text-danger-600 text-center">{erro}</p>}
         <div className="grid grid-cols-2 gap-2">
           <button onClick={onVoltar} className="py-3 rounded-xl bg-gray-200 hover:bg-gray-300 text-sm font-medium">
             Voltar <span className="opacity-60 text-xs">[Esc]</span>
           </button>
-          <button onClick={() => confirmar()} className="py-3 rounded-xl bg-success-600 hover:bg-success-500 text-sm font-bold text-white">
-            {doc ? 'Emitir NFC-e' : sobDemanda ? 'Sem nota' : 'NFC-e sem CPF'} <span className="opacity-70 text-xs font-normal">[Enter]</span>
+          <button onClick={confirmar} className="py-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-sm font-bold text-white">
+            {doc ? 'Emitir NFC-e' : 'NFC-e sem CPF'} <span className="opacity-70 text-xs font-normal">[Enter]</span>
           </button>
         </div>
-        {sobDemanda && (
-          <button onClick={() => confirmar(true)} className="w-full text-xs text-gray-500 hover:text-gray-900">
-            Emitir NFC-e sem CPF
-          </button>
-        )}
       </div>
     </div>
   )
