@@ -1,0 +1,19 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Liga/desliga de funcionalidades do SysFlex
+#
+#   true  = ligada
+#   false = desligada
+#
+# Vale para todas as empresas. O frontend lê esta lista ao abrir (GET /api/funcionalidades),
+# então mudar aqui só precisa de deploy do backend.
+#
+# Para trocar em um ambiente sem mexer no arquivo, crie no Railway a variável indicada ao lado
+# (ex.: FUNCIONALIDADE_TEF_SITEF=true) e reinicie o serviço. Sem a variável, vale o valor daqui.
+#
+# Para criar uma nova: acrescente "nome-da-funcionalidade: ${FUNCIONALIDADE_NOME:false}" e, no
+# frontend, use useFuncionalidade('nome-da-funcionalidade').
+# ─────────────────────────────────────────────────────────────────────────────
+funcionalidades:
+  # Pinpad SiTef pelo SysFlex Agente TEF (docs/MAQUININHAS.md, seção 5b).
+  # Desligada: maquininhas "Agente local" seguem como antes e as funções TEF não aparecem.
+  tef-sitef: ${FUNCIONALIDADE_TEF_SITEF:false}
