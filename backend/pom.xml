@@ -57,6 +57,12 @@
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
 
+        <!-- Actuator: só o /actuator/health (padrão), público no SecurityConfig para o healthcheck do Docker -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
         <!-- AOP (base da trava de permissões @ExigirPermissao) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

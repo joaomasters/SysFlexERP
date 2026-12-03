@@ -128,7 +128,7 @@ test.describe('Atalhos do item no PDV', () => {
         await page.screenshot({ path: test.info().outputPath('itens.png') })
     })
 
-    test('F8 pede confirmação: Esc mantém e Enter exclui', async ({ page, request }) => {
+    test('F8 pede a senha de um administrador: Esc mantém e a senha exclui', async ({ page, request }) => {
         const { vendaId, nomeSegundo } = await abrirComanda(request, process.env.E2E_TOKEN!, 2, true)
         await entrarNaComanda(page, vendaId)
         const linhas = page.locator('tbody tr')
@@ -141,9 +141,17 @@ test.describe('Atalhos do item no PDV', () => {
         await expect(linhas).toHaveCount(2)
 
         await page.keyboard.press('F8')
+        // os atalhos do PDV não agem por baixo do modal
         await page.keyboard.press('F10')
         await expect(page.getByRole('heading', { name: 'Pagamento' })).toHaveCount(0)
+        // sem senha, Enter não exclui
         await page.keyboard.press('Enter')
+        await expect(page.getByRole('heading', { name: 'Excluir item?' })).toBeVisible()
+        await expect(linhas).toHaveCount(2)
+        // o campo de senha já vem com o foco
+        await page.keyboard.type(process.env.E2E_PASSWORD!)
+        await page.keyboard.press('Enter')
+        await expect(page.getByRole('heading', { name: 'Excluir item?' })).toHaveCount(0)
         await expect(linhas).toHaveCount(1)
         await expect(linhas.nth(0)).toContainText(/picanha/i)
         await expect(linhas.nth(0)).not.toContainText(nomeSegundo)

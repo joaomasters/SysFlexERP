@@ -166,18 +166,28 @@ test.describe('PDV: atalhos do pagamento', () => {
         await expect(page.getByText('Imprimir o comprovante para o cliente?')).toBeVisible()
     })
 
-    test('Deve cancelar a venda com F9, pedindo confirmação', async ({ page, request }) => {
+    test('Deve cancelar a venda com F9, pedindo a senha de um administrador', async ({ page, request }) => {
         await abrirComanda(page, await abrirVenda(request))
-        await expect(page.getByRole('button', { name: /CANCELAR VENDA \[F9\]/ })).toBeVisible()
+        await expect(page.getByRole('navigation', { name: 'Atalhos do caixa' })
+            .getByRole('button', { name: /F9\s*Cancelar venda/ })).toBeEnabled()
 
         await page.keyboard.press('F9')
         await expect(page.getByText('Cancelar esta venda?')).toBeVisible()
         await page.keyboard.press('Escape')
         await expect(page.getByText('Cancelar esta venda?')).toHaveCount(0)
 
+        // Sem senha, Enter não cancela: o botão de confirmar fica desabilitado
         await page.keyboard.press('F9')
+        const janela = page.getByRole('dialog', { name: 'Cancelar esta venda?' })
+        await page.keyboard.press('Enter')
+        await expect(janela).toBeVisible()
+        await expect(janela.getByRole('button', { name: 'Cancelar venda' })).toBeDisabled()
+
+        // O campo de senha já vem com o foco
+        await page.keyboard.type(process.env.E2E_PASSWORD!)
         await page.keyboard.press('Enter')
         await expect(page.getByText('Venda cancelada')).toBeVisible()
+        await expect(janela).toHaveCount(0)
     })
 })
 

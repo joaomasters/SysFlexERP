@@ -1,0 +1,10 @@
+# Só para testes locais: liga o provedor fiscal SIMULADO, que autoriza NFC-e sem falar com a SEFAZ.
+# Nunca usar em produção. Uso:
+#   docker compose -f docker-compose.yml -f docker-compose.teste.yml up -d --build
+services:
+  postgres:
+    # não publica a 5432 (evita conflito com um PostgreSQL local); o backend usa a rede interna
+    ports: !reset []
+  backend:
+    environment:
+      FISCAL_PROVEDOR_SIMULADO: "true"
