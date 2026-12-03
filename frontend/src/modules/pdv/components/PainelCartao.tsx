@@ -11,7 +11,7 @@ import {
   responderTef, statusAgente, type TransacaoTef,
 } from '@/modules/pagamento/agenteTef'
 import InteracaoTef from '@/modules/pagamento/components/InteracaoTef'
-import { TEF_SITEF_ATIVO } from '@/shared/featureFlags'
+import { useFuncionalidade } from '@/shared/hooks/useFuncionalidade'
 
 /*
  Pagamento com cartão no PDV (tema escuro do console de operação).
@@ -74,6 +74,8 @@ export default function PainelCartao({ metodo, valor, maximo, setValor, vendaId,
   const [autorizacao, setAutorizacao] = useState('')
   // Pagamento dividido: o último cartão aprovado fica à vista enquanto o painel já espera o próximo
   const [ultimoAprovado, setUltimoAprovado] = useState('')
+  // Pinpad SiTef (funcionalidades.yml → tef-sitef). Desligada: agente local no contrato simples, como antes
+  const tefSitef = useFuncionalidade('tef-sitef')
   // SiTef: estado da transação no agente e comprovantes do último cartão aprovado
   const [tef, setTef] = useState<TransacaoTef | null>(null)
   const [tefEnviando, setTefEnviando] = useState(false)
@@ -225,7 +227,7 @@ export default function PainelCartao({ metodo, valor, maximo, setValor, vendaId,
   /** Agente local: o SysFlex Agente TEF (SiTef) se ele responder no /status, senão o contrato simples. */
   async function cobrarNoAgente(t: TransacaoTerminal) {
     // Funcionalidade desligada: comportamento de antes, só o contrato simples
-    if (!TEF_SITEF_ATIVO) { await cobrarNoAgenteSimples(t); return }
+    if (!tefSitef) { await cobrarNoAgenteSimples(t); return }
     try {
       if (await statusAgente(t.agenteUrl ?? '')) { await cobrarNoSitef(t); return }
     } catch (e: unknown) {

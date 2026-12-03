@@ -120,9 +120,10 @@ O resultado volta de dois jeitos: a Veloce chama `…/api/pagamento/webhook/velo
 
 ### 5b. Pinpad Sicredi (Gertec PPC940 USB) via SiTef: SysFlex Agente TEF
 
-> **Chave de liga/desliga:** a funcionalidade só aparece no frontend com `VITE_TEF_SITEF=true` (Vercel →
-> Environment Variables, e um novo deploy). Desligada, que é o padrão, as maquininhas "Agente local" funcionam
-> como antes (só o contrato simples da seção 6a) e a engrenagem de funções TEF não aparece.
+> **Liga/desliga:** em `backend/src/main/resources/funcionalidades.yml`, item `tef-sitef` (`true` ligada,
+> `false` desligada, que é o padrão). Também dá para ligar só num ambiente, sem mexer no arquivo, com a variável
+> `FUNCIONALIDADE_TEF_SITEF=true` no Railway. Desligada, as maquininhas "Agente local" funcionam como antes (só
+> o contrato simples da seção 6a) e a engrenagem de funções TEF não aparece.
 
 O pinpad só lê o cartão e a senha. Quem fala com o banco é o **CliSiTef** (biblioteca da Fiserv/Software
 Express) instalado no computador do caixa. O **SysFlex Agente TEF** (pasta `agente-tef/` do repositório) liga
