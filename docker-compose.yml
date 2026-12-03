@@ -47,7 +47,8 @@ services:
     ports:
       - "8080:8080"       # remove em produção se usar só pelo nginx
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/api/estoque/produtos || exit 1"]
+      # rota pública (SecurityConfig): uma rota com login devolve 401 e o backend nunca fica "healthy"
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/api/actuator/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3

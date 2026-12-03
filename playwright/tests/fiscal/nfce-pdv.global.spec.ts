@@ -86,7 +86,10 @@ test.describe('NFC-e no PDV: venda fiscal e não fiscal', () => {
     test.afterAll(async ({ request }) => {
         // Deixa a empresa como os outros testes esperam: sem provedor, no cupom não fiscal
         await configurar(request, false, 'NENHUM')
-        if (picanhaOriginal) await dadosFiscaisDaPicanha(request, {})
+        // Volta o cadastro original só se ele já tinha NCM: produto sem NCM não é mais gravado
+        // (os dados iniciais vêm sem NCM; aí a Picanha fica com os dados fiscais do teste, o que
+        // não muda nada para os outros testes, que vendem no cupom não fiscal).
+        if (picanhaOriginal?.ncm) await dadosFiscaisDaPicanha(request, {})
     })
 
     test('Deve emitir a NFC-e com o CPF e oferecer o DANFE', async ({ page, request }) => {
