@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ScanBarcode, FileDown, Plus } from 'lucide-react'
+import { FileDown, Plus } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { api } from '@/shared/api/axios'
 import { usePermissao } from '@/shared/hooks/usePermissao'
@@ -101,11 +101,10 @@ export default function ComandasFisicasPage() {
   const contagem = (s: ComandaFisica['situacao']) => cartoes.filter(c => c.situacao === s).length
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       <PageHeader
         title="Comandas físicas"
         subtitle="Cartões com código de barras para identificar comandas no balcão e no caixa"
-        icon={<ScanBarcode size={22} />}
       />
 
       {!ligada && (
@@ -145,7 +144,7 @@ export default function ComandasFisicasPage() {
         </Card>
       )}
 
-      <Card padding="none">
+      <Card padding="none" className="overflow-hidden">
         <div className="p-4 flex flex-wrap items-end justify-between gap-3">
           <h2 className="font-semibold">Lotes</h2>
           <Field label="Título impresso no cartão (opcional)" className="w-full sm:w-80">
@@ -189,7 +188,7 @@ export default function ComandasFisicasPage() {
         )}
       </Card>
 
-      <Card padding="none">
+      <Card padding="none" className="overflow-hidden">
         <div className="p-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-semibold">Cartões</h2>
           <FilterTabs<Filtro>
