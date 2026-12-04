@@ -1,5 +1,6 @@
 package com.acougue.modules.pdv.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -29,4 +30,11 @@ public class FecharVendaDTO {
      */
     @Valid
     private AutorizacaoLimiteDTO autorizacaoLimite;
+
+    /**
+     * Quem está recebendo o pagamento: preenchido pelo controller com o usuário logado, nunca vindo
+     * da tela. Usado só para comanda com cartão físico paga em outro caixa (ver PdvService.fecharVenda).
+     */
+    @JsonIgnore
+    private Long operadorRecebimentoId;
 }

@@ -479,4 +479,54 @@ class PdvServiceTest {
         assertThatThrownBy(() -> service.processarBarcode("1234567890128"))
                 .isInstanceOf(EntityNotFoundException.class);
     }
+
+    // ── Comanda física paga em outro caixa ─────────────────────
+
+    private Venda comandaDoBalcao(Long comandaFisicaId) {
+        return Venda.builder()
+                .id(1L).status("ABERTA").caixa(caixaAberto).operadorId(10L).comandaFisicaId(comandaFisicaId)
+                .total(new BigDecimal("50.00")).desconto(BigDecimal.ZERO).build();
+    }
+
+    private FecharVendaDTO pagamentoEmDinheiro(Long operadorRecebimento) {
+        PagamentoDTO pag = new PagamentoDTO();
+        pag.setFormaPagamento("DINHEIRO");
+        pag.setValor(new BigDecimal("50.00"));
+        FecharVendaDTO dto = new FecharVendaDTO();
+        dto.setVendaId(1L);
+        dto.setPagamentos(List.of(pag));
+        dto.setOperadorRecebimentoId(operadorRecebimento);
+        return dto;
+    }
+
+    @Test
+    @DisplayName("fecharVenda: comanda com cartão paga em outro caixa passa para o caixa que recebeu")
+    void fecharVenda_comandaFisicaVaiParaCaixaQueRecebe() {
+        Venda venda = comandaDoBalcao(42L);
+        Caixa caixaDoCaixa = Caixa.builder().id(2L).operadorId(20L).status("ABERTO").valorAbertura(BigDecimal.ZERO).build();
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(caixaRepo.findFirstByOperadorIdAndStatus(20L, "ABERTO")).thenReturn(Optional.of(caixaDoCaixa));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
+        when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        Venda resultado = service.fecharVenda(pagamentoEmDinheiro(20L));
+
+        assertThat(resultado.getCaixa().getId()).isEqualTo(2L);
+        assertThat(resultado.getOperadorId()).isEqualTo(10L); // vendedor e comissão não mudam
+        assertThat(resultado.getStatus()).isEqualTo("FECHADA");
+    }
+
+    @Test
+    @DisplayName("fecharVenda: comanda sem cartão continua no próprio caixa (fluxo de sempre)")
+    void fecharVenda_semCartaoNaoTrocaCaixa() {
+        Venda venda = comandaDoBalcao(null);
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
+        when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        Venda resultado = service.fecharVenda(pagamentoEmDinheiro(20L));
+
+        assertThat(resultado.getCaixa().getId()).isEqualTo(1L);
+        verify(caixaRepo, never()).findFirstByOperadorIdAndStatus(any(), any());
+    }
 }

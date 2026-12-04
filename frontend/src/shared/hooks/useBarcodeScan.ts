@@ -5,6 +5,8 @@ interface Options {
   minLength?: number
   maxGapMs?: number
   enabled?: boolean
+  /** Aceita letras além de dígitos (cartão de comanda física, ex.: CMD000042). Padrão: só dígitos. */
+  aceitarLetras?: boolean
 }
 
 /**
@@ -18,6 +20,7 @@ export function useBarcodeScan({
   minLength = 8,
   maxGapMs = 80,
   enabled = true,
+  aceitarLetras = false,
 }: Options) {
   const buffer  = useRef('')
   const timer   = useRef<ReturnType<typeof setTimeout>>()
@@ -34,7 +37,7 @@ export function useBarcodeScan({
         return
       }
 
-      if (e.key.length === 1 && /[\d]/.test(e.key)) {
+      if (e.key.length === 1 && (aceitarLetras ? /[\dA-Za-z]/ : /[\d]/).test(e.key)) {
         buffer.current += e.key
         clearTimeout(timer.current)
         timer.current = setTimeout(() => {
@@ -42,7 +45,7 @@ export function useBarcodeScan({
         }, maxGapMs)
       }
     },
-    [onScan, minLength, maxGapMs, enabled]
+    [onScan, minLength, maxGapMs, enabled, aceitarLetras]
   )
 
   useEffect(() => {

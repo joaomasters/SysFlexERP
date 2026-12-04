@@ -299,6 +299,7 @@ public class PdvService {
     @Transactional
     public Venda fecharVenda(FecharVendaDTO dto) {
         Venda venda = buscarVendaAberta(dto.getVendaId());
+        transferirComandaFisicaParaCaixaQueRecebe(venda, dto.getOperadorRecebimentoId());
 
         BigDecimal totalPago = dto.getPagamentos().stream()
                 .map(PagamentoDTO::getValor)
@@ -386,6 +387,27 @@ public class PdvService {
         registrarComissao(venda);
 
         return vendaRepo.save(venda);
+    }
+
+    /**
+     * Comanda com cartão físico pode ser aberta num caixa (balcão) e paga em outro: o cartão é lido no
+     * caixa que recebe. O dinheiro entra na gaveta de quem recebeu, então a venda passa para o caixa
+     * aberto dele — senão entraria no fechamento do caixa errado. Comanda sem cartão não muda: no fluxo
+     * de sempre ela só é paga no próprio caixa. O vendedor (operadorId, comissão) continua o mesmo.
+     */
+    private void transferirComandaFisicaParaCaixaQueRecebe(Venda venda, Long operadorRecebimentoId) {
+        if (venda.getComandaFisicaId() == null || operadorRecebimentoId == null) {
+            return;
+        }
+        caixaRepo.findFirstByOperadorIdAndStatus(operadorRecebimentoId, "ABERTO")
+                .filter(caixa -> venda.getCaixa() == null || !caixa.getId().equals(venda.getCaixa().getId()))
+                .ifPresent(caixa -> {
+                    Long origem = venda.getCaixa() == null ? null : venda.getCaixa().getId();
+                    venda.setCaixa(caixa);
+                    auditoriaService.registrar("PDV", "EDITAR", "Comanda #" + venda.getId() + " (cartão "
+                            + venda.getComandaFisicaCodigo() + ") recebida no caixa #" + caixa.getId()
+                            + (origem != null ? ", aberta no caixa #" + origem : ""));
+                });
     }
 
     /**

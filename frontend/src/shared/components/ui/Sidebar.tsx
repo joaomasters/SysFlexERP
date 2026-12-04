@@ -6,18 +6,21 @@ import {
   CreditCard, BarChart2, Scale, AlertTriangle,
   ClipboardList, TrendingDown, ArrowDownCircle, BarChart, LogOut,
   Truck, FileText, Users, ShieldCheck, Home, Contact,
-  ShieldAlert, CalendarClock, Percent, Building2, Store, Printer, Wrench, Database, FileKey, Factory, Layers, ClipboardCheck, HardHat, Flame, BadgeCheck, PackageCheck, BarChart3, Plug } from 'lucide-react'
+  ShieldAlert, CalendarClock, Percent, Building2, Store, Printer, Wrench, Database, FileKey, Factory, Layers, ClipboardCheck, HardHat, Flame, BadgeCheck, PackageCheck, BarChart3, Plug, ScanBarcode } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { api } from '../../api/axios'
 import { removeSessao } from '../../auth'
 import { usePermissao } from '../../hooks/usePermissao'
+import { useFuncionalidades } from '../../hooks/useFuncionalidade'
 import logo from '../../../assets/sysflex-logo-escuro.png'
 
 const nav = [
   { label: 'Início', href: '/inicio', icon: Home, sempreVisivel: true },
   { label: 'PDV / Caixa',          href: '/pdv',              icon: ShoppingCart,   external: true, modulo: 'PDV' },
   { label: 'Sangria / Suprimento', href: '/pdv/sangria',      icon: ArrowDownCircle, modulo: 'SANGRIA' },
+  // Só com a funcionalidade "comanda-fisica" ligada (funcionalidades.yml)
+  { label: 'Comandas físicas',     href: '/pdv/comandas-fisicas', icon: ScanBarcode, modulo: 'PDV', funcionalidade: 'comanda-fisica' },
 
   { separator: 'Cadastro' },
   { label: 'Produtos',          href: '/produtos',               icon: Package,        modulo: 'PRODUTOS' },
@@ -108,6 +111,7 @@ export default function Sidebar({ aberto, onFechar }: SidebarProps) {
     staleTime: 5 * 60_000,
   })
   const industrial = situacaoIndustrial?.habilitado ?? false
+  const { data: funcionalidades } = useFuncionalidades()
 
   const logout = () => {
     removeSessao()
@@ -120,6 +124,7 @@ export default function Sidebar({ aberto, onFechar }: SidebarProps) {
   // que ficaram sem nenhum item visível embaixo (evita título "solto").
   const itensVisiveis = nav.filter(item => {
     if ('industrial' in item && item.industrial && !industrial) return false
+    if ('funcionalidade' in item && item.funcionalidade && funcionalidades?.[item.funcionalidade] !== true) return false
     if ('separator' in item || item.sempreVisivel) return true
     if (item.somentePlataforma) return isAdministradorPlataforma
     if (item.somenteSuperAdmin) return isSuperAdmin && !sessao?.somenteLeitura

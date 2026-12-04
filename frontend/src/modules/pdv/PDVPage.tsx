@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ShoppingBag, Wifi, WifiOff, Trash2, Plus, User, LockOpen, Lock, Printer, LogOut, Coins } from 'lucide-react'
+import { ShoppingBag, Wifi, WifiOff, Trash2, Plus, User, LockOpen, Lock, Printer, LogOut, Coins, ScanBarcode } from 'lucide-react'
 import { useBarcodeScan } from '@/shared/hooks/useBarcodeScan'
 import { usePermissao } from '@/shared/hooks/usePermissao'
+import { useFuncionalidade } from '@/shared/hooks/useFuncionalidade'
 import { getNomeUsuario } from '@/shared/auth'
 import { api, mensagemDeErro } from '@/shared/api/axios'
 import { usePdv, LimiteExcedidoError } from './hooks/usePdv'
@@ -24,6 +25,9 @@ import EmissaoNfceModal from './components/EmissaoNfceModal'
 import type { FaseEmissao } from './components/EmissaoNfceModal'
 import type { Nfce, SituacaoNfce } from '@/types/fiscal'
 import NovaComandaModal from './components/NovaComandaModal'
+import ComandaFisicaModal from './components/ComandaFisicaModal'
+import { ehCodigoComanda, normalizarCodigoComanda } from './comandaFisica/codigo'
+import type { ComandaFisica } from './comandaFisica/codigo'
 import { formatBRL, formatCurrencyDisplay } from '@/shared/utils/mask'
 import { CurrencyInput, WeightInput, BuscaProduto } from '@/shared/components/ui'
 import type { ProdutoBuscavel } from '@/shared/components/ui'
@@ -80,6 +84,7 @@ export default function PDVPage() {
     venda, comandas, loading, scanLoading, totalVenda, caixaId, semCaixa,
     adicionarItem, adicionarProduto, removerItem, aplicarDescontoItem, alterarQuantidadeItem, fecharVenda, cancelarVenda, sairDaComanda,
     iniciarVenda, selecionarComanda, abrirCaixa, fecharCaixa,
+    vincularComandaFisica, desvincularComandaFisica,
   } = usePdv()
 
   const [showPagto, setShowPagto] = useState(false)
@@ -87,6 +92,11 @@ export default function PDVPage() {
   const [limitePendente, setLimitePendente] = useState<{ pagamentos: PagamentoDTO[]; info: LimiteExcedidoInfo; escolha: EscolhaNota } | null>(null)
   const [autorizando, setAutorizando] = useState(false)
   const [showNovaComanda, setShowNovaComanda] = useState(false)
+  // Comanda física (cartão com código de barras): só identifica comanda já aberta, nunca abre uma
+  const comandaFisicaLigada = useFuncionalidade('comanda-fisica')
+  const [lendoCartao, setLendoCartao] = useState<'LOCALIZAR' | 'VINCULAR' | null>(null)
+  const [vinculoPendente, setVinculoPendente] = useState<string | null>(null)
+  const [processandoCartao, setProcessandoCartao] = useState(false)
   const [descontando, setDescontando] = useState<ItemVenda | null>(null)
   const [quantificando, setQuantificando] = useState<ItemVenda | null>(null)
   const [excluindo, setExcluindo] = useState<ItemVenda | null>(null)
@@ -229,6 +239,9 @@ export default function PDVPage() {
     setShowPagto(false)
     setPerguntarCpf(null)
     if (!vendaFechada) return
+    if (vendaFechada.comandaFisicaCodigo) {
+      toast(`Cartão ${vendaFechada.comandaFisicaCodigo} liberado para a próxima comanda.`, { icon: '🔓', duration: 3000 })
+    }
     if (escolha.emitir) {
       await emitirNfce({ venda: vendaFechada, pagamentos, documento: escolha.documento })
     } else {
@@ -328,7 +341,8 @@ export default function PDVPage() {
   // ↑ ↓ ou PgUp PgDn = escolher o item.
   // As setas ficam de fora nos campos: na busca, elas navegam a lista de produtos.
   function atalhoDoItem(e: KeyboardEvent) {
-    if (showPagto || limitePendente || emissao || pesando || perguntarImpressao || showNovaComanda || showFechar || quantificando) return
+    if (showPagto || limitePendente || emissao || pesando || perguntarImpressao || showNovaComanda || showFechar || quantificando
+      || lendoCartao || vinculoPendente) return
     const el = document.activeElement
     const emCampo = Boolean(el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
     const sobe = e.key === 'PageUp' || (e.key === 'ArrowUp' && !emCampo)
@@ -391,9 +405,11 @@ export default function PDVPage() {
 
   async function confirmarCancelamento(senha: string, motivo?: string): Promise<boolean> {
     setAutorizandoAdmin(true)
+    const cartao = venda?.comandaFisicaCodigo
     try {
       await cancelarVenda({ senha, motivo })
       setCancelando(false)
+      if (cartao) toast(`Cartão ${cartao} liberado.`, { icon: '🔓', duration: 3000 })
       return true
     } catch {
       return false
@@ -406,8 +422,9 @@ export default function PDVPage() {
   // Com uma janela aberta eles ficam desligados: no pagamento, F1–F6 e F9 escolhem a forma.
   function atalhoDaTela(e: KeyboardEvent) {
     const janelaAberta = showPagto || limitePendente || emissao || pesando || perguntarImpressao || showNovaComanda
-      || showFechar || excluindo || descontando || quantificando || cancelando
+      || showFechar || excluindo || descontando || quantificando || cancelando || lendoCartao || vinculoPendente
     if (janelaAberta) return
+    if (e.key === 'F3' && comandaFisicaLigada) { e.preventDefault(); setLendoCartao('LOCALIZAR') }
     if (e.key === 'F4') { e.preventDefault(); sairRef.current() }
     if (e.key === 'F10') { e.preventDefault(); if (venda?.itens?.length) setShowPagto(true) }
     if (e.key === 'F2') { e.preventDefault(); buscaRef.current?.focus() }
@@ -433,10 +450,87 @@ export default function PDVPage() {
     onScan: codigo => {
       const el = document.activeElement
       if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return // evita lançar em dobro
+      if (comandaFisicaLigada && ehCodigoComanda(codigo)) { lerCartao(codigo); return }
       adicionarItem(codigo)
     },
-    enabled: !showPagto && !emissao && !semCaixa && !pesando && !perguntarImpressao && !descontando && !quantificando && !excluindo && !cancelando,
+    enabled: !showPagto && !emissao && !semCaixa && !pesando && !perguntarImpressao && !descontando && !quantificando && !excluindo && !cancelando
+      && !lendoCartao && !vinculoPendente,
+    aceitarLetras: comandaFisicaLigada,
   })
+
+  /**
+   * Cartão de comanda física lido (leitor, F3 ou campo de busca). Em uso → abre a comanda dele
+   * (balcão lança itens, caixa recebe). Livre → oferece vincular à comanda aberta na tela.
+   * Nunca abre comanda nova: isso continua só pelo "Nova Comanda".
+   * Devolve true quando o cartão foi tratado (para o F3 fechar a janela).
+   */
+  async function lerCartao(texto: string, vincularDireto = false): Promise<boolean> {
+    if (processandoCartao) return false
+    const codigo = normalizarCodigoComanda(texto)
+    setProcessandoCartao(true)
+    try {
+      const { data: cartao } = await api.get<ComandaFisica>(`/pdv/comandas-fisicas/codigo/${encodeURIComponent(codigo)}`)
+      if (cartao.situacao === 'EM_USO' && cartao.vendaId) {
+        if (venda?.id === cartao.vendaId) {
+          toast(`O cartão ${codigo} já é desta comanda.`, { icon: 'ℹ️' })
+        } else {
+          await selecionarComanda(cartao.vendaId)
+          toast.success(`Comanda #${cartao.vendaId} · cartão ${codigo}`, { duration: 2000 })
+        }
+        return true
+      }
+      if (cartao.situacao === 'INATIVA') {
+        toast.error(`O cartão ${codigo} está inativo. Use outro cartão.`)
+        return false
+      }
+      // Cartão livre
+      if (!venda) {
+        toast(`Cartão ${codigo} livre. Abra a comanda em "Nova Comanda" e bipe o cartão para vincular.`,
+          { icon: 'ℹ️', duration: 4500 })
+        return false
+      }
+      if (venda.comandaFisicaCodigo) {
+        toast.error(`Esta comanda já está com o cartão ${venda.comandaFisicaCodigo}. Desvincule-o para usar outro.`)
+        return false
+      }
+      if (vincularDireto) {
+        await vincularComandaFisica(codigo)
+        toast.success(`Cartão ${codigo} vinculado à comanda #${venda.id}`, { duration: 2000 })
+      } else {
+        setVinculoPendente(codigo)
+      }
+      return true
+    } catch {
+      return false // erro já mostrado pelo interceptor do axios (cartão não cadastrado etc.)
+    } finally {
+      setProcessandoCartao(false)
+    }
+  }
+
+  async function confirmarVinculo() {
+    if (!vinculoPendente || !venda || processandoCartao) return
+    setProcessandoCartao(true)
+    try {
+      await vincularComandaFisica(vinculoPendente)
+      toast.success(`Cartão ${vinculoPendente} vinculado à comanda #${venda.id}`, { duration: 2000 })
+      setVinculoPendente(null)
+    } catch {
+      // erro já mostrado pelo interceptor do axios; a pergunta fica aberta
+    } finally {
+      setProcessandoCartao(false)
+    }
+  }
+
+  async function desvincularCartao() {
+    if (!venda?.comandaFisicaCodigo) return
+    const codigo = venda.comandaFisicaCodigo
+    try {
+      await desvincularComandaFisica()
+      toast(`Cartão ${codigo} desvinculado. A comanda continua aberta.`, { icon: 'ℹ️' })
+    } catch {
+      // erro já mostrado pelo interceptor do axios
+    }
+  }
 
   const handleAbrirCaixa = async () => {
     setAbrindo(true)
@@ -491,6 +585,11 @@ export default function PDVPage() {
           {venda && (
             <span className="text-xs bg-gray-200 text-gray-600 px-2 py-0.5 rounded-full">
               Cupom #{venda.id}
+            </span>
+          )}
+          {venda?.comandaFisicaCodigo && (
+            <span className="flex items-center gap-1 text-xs bg-primary-50 text-primary-700 px-2 py-0.5 rounded-full">
+              <ScanBarcode size={12} /> {venda.comandaFisicaCodigo}
             </span>
           )}
           {scanLoading && (
@@ -588,6 +687,9 @@ export default function PDVPage() {
           >
             <User size={12} />
             {c.cliente?.nome ?? `Comanda #${c.id}`}
+            {c.comandaFisicaCodigo && (
+              <span className="opacity-80 font-mono">{c.comandaFisicaCodigo.replace(/^CMD0*/, 'Nº ')}</span>
+            )}
             <span className="opacity-70 tabular-nums">{brl(c.total)}</span>
           </button>
         ))}
@@ -608,6 +710,11 @@ export default function PDVPage() {
               placeholder="Buscar produto por nome ou código  (F2)"
               onSelect={escolherProduto}
               aoDigitarCodigo={adicionarItem}
+              interceptarCodigo={texto => {
+                if (!comandaFisicaLigada || !ehCodigoComanda(texto)) return false
+                lerCartao(texto)
+                return true
+              }}
               detalhe={pr => pr.precoVenda != null
                 ? `${brl(pr.precoVenda)}${porPeso(pr.unidadeMedida) ? '/kg' : ''}`
                 : ''}
@@ -675,6 +782,31 @@ export default function PDVPage() {
             <p className="font-medium text-gray-900 truncate">{venda?.cliente?.nome ?? 'Consumidor final'}</p>
           </div>
 
+          {/* Cartão de comanda física (opcional): identifica esta comanda no balcão e no caixa */}
+          {comandaFisicaLigada && venda && (
+            <div className="rounded-xl border border-border px-4 py-3 text-sm">
+              <p className="text-[11px] uppercase tracking-wide text-gray-500">Comanda física</p>
+              {venda.comandaFisicaCodigo ? (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-mono font-medium text-gray-900 flex items-center gap-1.5">
+                    <ScanBarcode size={14} className="text-primary-600" /> {venda.comandaFisicaCodigo}
+                  </p>
+                  <button onClick={desvincularCartao} className="text-xs text-gray-500 hover:text-danger-600 underline">
+                    Desvincular
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-gray-500">Sem cartão</p>
+                  <button onClick={() => setLendoCartao('VINCULAR')}
+                    className="text-xs font-medium text-primary-600 hover:text-primary-700">
+                    Vincular cartão
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="mt-auto text-center text-xs text-gray-400">
             Leitor de barcode ativo
           </div>
@@ -686,6 +818,9 @@ export default function PDVPage() {
       {!semCaixa && (
         <BarraAtalhos atalhos={[
           { tecla: 'F2', rotulo: 'Buscar', onClick: () => buscaRef.current?.focus() },
+          ...(comandaFisicaLigada
+            ? [{ tecla: 'F3', rotulo: 'Ler cartão', onClick: () => setLendoCartao('LOCALIZAR' as const), icone: <ScanBarcode size={12} /> }]
+            : []),
           { tecla: 'F6', rotulo: 'Desconto', desabilitado: !itemSelecionado || !podeDescontar,
             onClick: () => itemSelecionado && setDescontando(itemSelecionado) },
           { tecla: 'F7', rotulo: 'Quantidade', desabilitado: !itemSelecionado,
@@ -872,6 +1007,47 @@ export default function PDVPage() {
             }
           }}
         />
+      )}
+
+      {/* Leitura do cartão de comanda física (F3 ou "Vincular cartão") */}
+      {lendoCartao && (
+        <ComandaFisicaModal
+          titulo={lendoCartao === 'VINCULAR' ? `Vincular cartão à comanda #${venda?.id ?? ''}` : 'Ler cartão de comanda'}
+          descricao={lendoCartao === 'VINCULAR'
+            ? 'Bipe o cartão que vai acompanhar esta comanda. Ao pagar, o cartão fica livre de novo.'
+            : 'Bipe o cartão para abrir a comanda dele. Se o cartão estiver livre, ele pode ser vinculado à comanda aberta na tela.'}
+          enviando={processandoCartao}
+          onLer={async codigo => {
+            if (await lerCartao(codigo, lendoCartao === 'VINCULAR')) setLendoCartao(null)
+          }}
+          onFechar={() => setLendoCartao(null)}
+        />
+      )}
+
+      {/* Cartão livre lido com uma comanda aberta na tela: confirma o vínculo */}
+      {vinculoPendente && venda && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
+             onKeyDown={e => { if (e.key === 'Escape') setVinculoPendente(null) }}>
+          <div className="bg-card border border-border rounded-2xl w-full max-w-sm p-6 space-y-4 text-center">
+            <ScanBarcode size={32} className="mx-auto text-primary-600" />
+            <div>
+              <h2 className="text-lg font-bold">Vincular cartão {vinculoPendente}?</h2>
+              <p className="text-sm text-gray-500">
+                À comanda #{venda.id} · {venda.cliente?.nome ?? 'Consumidor final'} · {brl(venda.total ?? 0)}
+              </p>
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => setVinculoPendente(null)}
+                className="flex-1 py-3 rounded-xl bg-gray-200 hover:bg-gray-300 text-sm font-medium">
+                Não <span className="opacity-60">[Esc]</span>
+              </button>
+              <button autoFocus onClick={confirmarVinculo} disabled={processandoCartao}
+                className="flex-1 py-3 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-50 font-bold text-sm text-white">
+                Vincular <span className="opacity-70 font-normal">[Enter]</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modal de nova comanda */}

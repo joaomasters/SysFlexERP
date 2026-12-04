@@ -69,6 +69,16 @@ public class Venda {
     @Column(columnDefinition = "TEXT")
     private String observacao;
 
+    // Cartão de comanda física vinculado (opcional). Continua gravado após o pagamento, como histórico;
+    // o cartão fica em uso só enquanto a venda está ABERTA.
+    @Column(name = "comanda_fisica_id")
+    private Long comandaFisicaId;
+
+    /** Código impresso no cartão vinculado (ex.: CMD000042), ou null. Vai no JSON para o PDV. */
+    public String getComandaFisicaCodigo() {
+        return ComandaFisica.codigoDe(comandaFisicaId);
+    }
+
     // Snapshot da comissão do operador no fechamento (NULL em vendas anteriores ao módulo).
     // Fora do JSON: só o módulo Comissões expõe esses valores, via DTO e com permissão própria.
     @JsonIgnore
