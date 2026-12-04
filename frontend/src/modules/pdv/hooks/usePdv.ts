@@ -206,6 +206,26 @@ export function usePdv() {
     carregarComandas()
   }, [venda, carregarComandas])
 
+  /**
+   * Prende o cartão de comanda física (código lido, ex.: CMD000042) à comanda aberta na tela.
+   * Não abre comanda: ela já existe (criada pelo "Nova Comanda").
+   */
+  const vincularComandaFisica = useCallback(async (codigo: string) => {
+    if (!venda) return
+    const { data } = await api.post<Venda>(`/pdv/vendas/${venda.id}/comanda-fisica`, { codigo })
+    setVenda(data)
+    atualizarComandaLocal(data)
+    return data
+  }, [venda, atualizarComandaLocal])
+
+  /** Solta o cartão da comanda aberta (ex.: bipou o cartão errado). A comanda continua aberta. */
+  const desvincularComandaFisica = useCallback(async () => {
+    if (!venda) return
+    const { data } = await api.post<Venda>(`/pdv/vendas/${venda.id}/comanda-fisica/desvincular`)
+    setVenda(data)
+    atualizarComandaLocal(data)
+  }, [venda, atualizarComandaLocal])
+
   /** Sai da comanda aberta e volta à tela inicial do PDV. A comanda continua em aberto, nas abas. */
   const sairDaComanda = useCallback(() => {
     setVenda(null)
@@ -247,6 +267,8 @@ export function usePdv() {
     sairDaComanda,
     iniciarVenda,
     selecionarComanda,
+    vincularComandaFisica,
+    desvincularComandaFisica,
     abrirCaixa,
     fecharCaixa,
     novaComanda: () => setVenda(null), // limpa a comanda ativa, sem fechar nenhuma

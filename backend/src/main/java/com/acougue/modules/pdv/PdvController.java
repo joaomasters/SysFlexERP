@@ -115,6 +115,7 @@ public class PdvController {
     @ExigirPermissao(modulo = Modulo.PDV, acao = Acao.CRIAR)
     @PostMapping("/vendas/fechar")
     public ResponseEntity<Venda> fecharVenda(@RequestBody @Valid FecharVendaDTO dto) {
+        dto.setOperadorRecebimentoId(ContextoUsuario.atual().getUsuarioId());
         return ResponseEntity.ok(pdvService.fecharVenda(dto));
     }
 

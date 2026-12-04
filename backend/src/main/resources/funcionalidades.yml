@@ -17,3 +17,8 @@ funcionalidades:
   # Pinpad SiTef pelo SysFlex Agente TEF (docs/MAQUININHAS.md, seção 5b).
   # Desligada: maquininhas "Agente local" seguem como antes e as funções TEF não aparecem.
   tef-sitef: ${FUNCIONALIDADE_TEF_SITEF:false}
+
+  # Comandas físicas com código de barras (Code 128): lotes em PDF, vínculo à comanda aberta e
+  # leitura no balcão/caixa. Desligada: o menu some e o PDV não reage ao código do cartão;
+  # a abertura pelo "Nova Comanda" é a mesma nos dois casos.
+  comanda-fisica: ${FUNCIONALIDADE_COMANDA_FISICA:true}

@@ -56,6 +56,9 @@ export interface Venda {
   dataVenda: string
   itens: ItemVenda[]
   pagamentos: PagamentoVenda[]
+  /** Cartão de comanda física vinculado (ex.: CMD000042); ausente/null se não houver. */
+  comandaFisicaId?: number | null
+  comandaFisicaCodigo?: string | null
 }
 
 export interface ItemVendaDTO {

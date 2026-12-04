@@ -29,6 +29,11 @@ interface Props {
    * ser procurado na lista — ex.: PDV, onde o servidor lê peso/preço da etiqueta de balança.
    */
   aoDigitarCodigo?: (codigo: string) => void
+  /**
+   * Chamado no Enter antes de tudo: devolve true quando tratou o texto como outro tipo de código
+   * (ex.: cartão de comanda física no PDV), e aí a busca de produto não roda.
+   */
+  interceptarCodigo?: (texto: string) => boolean
   /** Texto à direita de cada produto na lista (padrão: código de barras ou código interno). */
   detalhe?: (produto: ProdutoBuscavel) => string
   /** Tema escuro (console do PDV). */
@@ -86,7 +91,7 @@ export function filtrarProdutos<T extends ProdutoBuscavel>(produtos: T[], termo:
  */
 export default function BuscaProduto({
   produtos, value = 0, onSelect, modo = 'selecao', placeholder = 'Buscar produto por nome ou código...',
-  invalido, autoFocus, inputRef, onCodigoNaoEncontrado, aoDigitarCodigo, detalhe, escuro = false, className = '',
+  invalido, autoFocus, inputRef, onCodigoNaoEncontrado, aoDigitarCodigo, interceptarCodigo, detalhe, escuro = false, className = '',
 }: Props) {
   const selecionado = modo === 'selecao' ? produtos.find(p => p.id === value) : undefined
   const [termo, setTermo] = useState('')
@@ -131,6 +136,10 @@ export default function BuscaProduto({
       setAberto(false); setTermo('')
     } else if (e.key === 'Enter') {
       e.preventDefault()
+      if (interceptarCodigo?.(termo.trim())) {
+        setTermo(''); setAberto(false)
+        return
+      }
       if (aoDigitarCodigo && /^\d{8,14}$/.test(termo.trim())) {
         aoDigitarCodigo(termo.trim())
         setTermo(''); setAberto(false)

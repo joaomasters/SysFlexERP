@@ -4,6 +4,7 @@ import PrivateRoute from './shared/components/ui/PrivateRoute'
 import LoginPage from './modules/auth/LoginPage'
 import PDVPage from './modules/pdv/PDVPage'
 import SangriaPage from './modules/pdv/SangriaPage'
+import ComandasFisicasPage from './modules/pdv/ComandasFisicasPage'
 import ProdutosPage from './modules/produtos/ProdutosPage'
 import ProdutoCadastroPage from './modules/produtos/ProdutoCadastroPage'
 import FornecedoresPage from './modules/estoque/FornecedoresPage'
@@ -68,6 +69,7 @@ export default function App() {
             <Route index element={<HomePage />} />
             <Route path="/inicio" element={<HomePage />} />
             <Route path="/pdv/sangria"               element={<SangriaPage />} />
+            <Route path="/pdv/comandas-fisicas"      element={<ComandasFisicasPage />} />
             <Route path="/produtos"                  element={<ProdutosPage />} />
             <Route path="/produtos/novo"             element={<ProdutoCadastroPage />} />
             <Route path="/produtos/:id/editar"       element={<ProdutoCadastroPage />} />
