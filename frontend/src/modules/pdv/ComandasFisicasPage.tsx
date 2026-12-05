@@ -214,7 +214,7 @@ export default function ComandasFisicasPage() {
           <Table>
             <THead>
               <tr>
-                <TH>Código</TH><TH>Lote</TH><TH>Situação</TH><TH>VENDA</TH>
+                <TH>Código</TH><TH>Lote</TH><TH>Situação</TH><TH>Venda</TH>
                 {podeGerenciar && <TH align="right">Ação</TH>}
               </tr>
             </THead>
