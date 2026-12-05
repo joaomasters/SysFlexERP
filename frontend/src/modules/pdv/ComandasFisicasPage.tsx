@@ -7,8 +7,9 @@ import { usePermissao } from '@/shared/hooks/usePermissao'
 import { useFuncionalidade } from '@/shared/hooks/useFuncionalidade'
 import {
   PageHeader, Card, Button, StatusBadge, Field, baseInputClass, FilterTabs,
-  Table, THead, TH, TBody, TR, TD, EmptyState, LoadingState,
+  Table, THead, TH, TBody, TR, TD, EmptyState, LoadingState, Paginacao,
 } from '@/shared/components/ui'
+import { usePaginacao } from '@/shared/hooks/usePaginacao'
 import type { BadgeTone } from '@/shared/components/ui'
 import type { ComandaFisica, LoteComanda } from './comandaFisica/codigo'
 
@@ -99,6 +100,8 @@ export default function ComandasFisicasPage() {
 
   const visiveis = filtro === 'TODAS' ? cartoes : cartoes.filter(c => c.situacao === filtro)
   const contagem = (s: ComandaFisica['situacao']) => cartoes.filter(c => c.situacao === s).length
+  const pagLotes = usePaginacao(lotes)
+  const pagCartoes = usePaginacao(visiveis, filtro)
 
   return (
     <div className="p-4 sm:p-6 space-y-6">
@@ -128,7 +131,7 @@ export default function ComandasFisicasPage() {
         <Card>
           <h2 className="font-semibold mb-3">Gerar lote</h2>
           <div className="grid gap-3 sm:grid-cols-[140px_1fr_auto] items-end">
-            <Field label="Quantidade" hint="De 1 a 500">
+            <Field label="Quantidade (1 a 500)">
               <input type="number" min={1} max={500} value={quantidade}
                 onChange={e => setQuantidade(Math.max(0, Math.min(500, Number(e.target.value) || 0)))}
                 className={baseInputClass} />
@@ -162,7 +165,7 @@ export default function ComandasFisicasPage() {
               </tr>
             </THead>
             <TBody>
-              {lotes.map(l => (
+              {pagLotes.itens.map(l => (
                 <TR key={l.id}>
                   <TD>#{l.id}</TD>
                   <TD>{l.descricao ?? '—'}</TD>
@@ -186,21 +189,24 @@ export default function ComandasFisicasPage() {
             </TBody>
           </Table>
         )}
+        <Paginacao paginacao={pagLotes} rotulo="lotes" />
       </Card>
 
       <Card padding="none" className="overflow-hidden">
         <div className="p-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-semibold">Cartões</h2>
-          <FilterTabs<Filtro>
-            value={filtro}
-            onChange={setFiltro}
-            options={[
-              { value: 'TODAS', label: `Todos (${cartoes.length})` },
-              { value: 'LIVRE', label: `Livres (${contagem('LIVRE')})` },
-              { value: 'EM_USO', label: `Em uso (${contagem('EM_USO')})` },
-              { value: 'INATIVA', label: `Inativos (${contagem('INATIVA')})` },
-            ]}
-          />
+          <div className="flex flex-wrap gap-2">
+            <FilterTabs<Filtro>
+              value={filtro}
+              onChange={setFiltro}
+              options={[
+                { value: 'TODAS', label: `Todos (${cartoes.length})` },
+                { value: 'LIVRE', label: `Livres (${contagem('LIVRE')})` },
+                { value: 'EM_USO', label: `Em uso (${contagem('EM_USO')})` },
+                { value: 'INATIVA', label: `Inativos (${contagem('INATIVA')})` },
+              ]}
+            />
+          </div>
         </div>
         {carregandoCartoes ? <LoadingState /> : visiveis.length === 0 ? (
           <EmptyState>Nenhum cartão aqui.</EmptyState>
@@ -213,7 +219,7 @@ export default function ComandasFisicasPage() {
               </tr>
             </THead>
             <TBody>
-              {visiveis.map(c => (
+              {pagCartoes.itens.map(c => (
                 <TR key={c.id}>
                   <TD className="font-mono">{c.codigo}</TD>
                   <TD>#{c.loteId}</TD>
@@ -240,6 +246,7 @@ export default function ComandasFisicasPage() {
             </TBody>
           </Table>
         )}
+        <Paginacao paginacao={pagCartoes} rotulo="cartões" />
       </Card>
     </div>
   )
