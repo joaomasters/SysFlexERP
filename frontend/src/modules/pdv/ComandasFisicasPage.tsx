@@ -141,7 +141,7 @@ export default function ComandasFisicasPage() {
                 placeholder="Ex.: Cartões do balcão" className={baseInputClass} />
             </Field>
             <Button onClick={() => gerar.mutate()} loading={gerar.isPending} disabled={quantidade < 1}>
-              <Plus size={16} /> Gerar
+              Gerar
             </Button>
           </div>
         </Card>
@@ -200,10 +200,10 @@ export default function ComandasFisicasPage() {
               value={filtro}
               onChange={setFiltro}
               options={[
-                { value: 'TODAS', label: `Todos (${cartoes.length})` },
-                { value: 'LIVRE', label: `Livres (${contagem('LIVRE')})` },
-                { value: 'EM_USO', label: `Em uso (${contagem('EM_USO')})` },
-                { value: 'INATIVA', label: `Inativos (${contagem('INATIVA')})` },
+                { value: 'TODAS', label: `TODOS (${cartoes.length})` },
+                { value: 'LIVRE', label: `LIVRES (${contagem('LIVRE')})` },
+                { value: 'EM_USO', label: `EM USO (${contagem('EM_USO')})` },
+                { value: 'INATIVA', label: `INATIVOS (${contagem('INATIVA')})` },
               ]}
             />
           </div>
@@ -214,7 +214,7 @@ export default function ComandasFisicasPage() {
           <Table>
             <THead>
               <tr>
-                <TH>Código</TH><TH>Lote</TH><TH>Situação</TH><TH>Comanda</TH>
+                <TH>Código</TH><TH>Lote</TH><TH>Situação</TH><TH>VENDA</TH>
                 {podeGerenciar && <TH align="right">Ação</TH>}
               </tr>
             </THead>
