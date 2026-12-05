@@ -1,7 +1,12 @@
 import { useState, Fragment } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Download } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, Printer } from 'lucide-react'
+import toast from 'react-hot-toast'
 import { api } from '@/shared/api/axios'
+import { imprimirComprovante, imprimirCupons } from '@/modules/pdv/imprimirComprovante'
+import type { Venda } from '@/types/venda'
+import type { ConfiguracaoComprovante } from '@/types/comprovante'
+import type { Nfce } from '@/types/fiscal'
 import { formatBRL } from '@/shared/utils/mask'
 import { Card, Button, StatusBadge, Table, THead, TH, TBody, TR, TD, EmptyState, LoadingState, Paginacao, CampoBusca, casaBusca } from '@/shared/components/ui'
 import type { BadgeTone } from '@/shared/components/ui'
@@ -26,7 +31,10 @@ const statusConfig: Record<string, { label: string; tone: BadgeTone }> = {
   ABERTA:    { label: 'Em aberto', tone: 'info' },
 }
 
-const selectClass = 'border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white'
+/** Mesmo limite do servidor (TicketsSaidaService.MAX_CUPONS_LOTE). */
+const MAX_CUPONS_LOTE = 500
+
+const selectClass ='border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white'
 const qtd = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 3 })
 const quando = (iso: string) =>
   new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -63,6 +71,13 @@ export default function TicketsSaidaRelatorio() {
   const [operadorId, setOperadorId] = useState('')
   const [busca, setBusca] = useState('')
   const [abertos, setAbertos] = useState<Set<number>>(new Set())
+  const [imprimindo, setImprimindo] = useState<number | null>(null)
+  const [imprimindoLote, setImprimindoLote] = useState(false)
+
+  const { data: configCupom } = useQuery<ConfiguracaoComprovante>({
+    queryKey: ['comprovante-config'],
+    queryFn: () => api.get('/comprovante/configuracao').then(r => r.data),
+  })
 
   const { data: usuarios = [] } = useQuery<Usuario[]>({
     queryKey: ['usuarios'],
@@ -84,6 +99,48 @@ export default function TicketsSaidaRelatorio() {
   const fechados   = filtrados.filter(t => t.status === 'FECHADA')
   const cancelados = filtrados.filter(t => t.status === 'CANCELADA')
   const soma = (l: Ticket[]) => l.reduce((s, t) => s + t.total, 0)
+
+  /** Reimprime o ticket no mesmo cupom do PDV (DANFE NFC-e, se a venda tiver nota autorizada). */
+  async function reimprimir(t: Ticket) {
+    setImprimindo(t.id)
+    try {
+      const [{ data }, config] = await Promise.all([
+        api.get<{ venda: Venda; nfce: Nfce | null }>(`/auditoria/tickets/${t.id}/cupom`),
+        configCupom ?? api.get<ConfiguracaoComprovante>('/comprovante/configuracao').then(r => r.data),
+      ])
+      imprimirComprovante(data.venda, t.operadorNome ?? '', config, undefined, 1, data.nfce)
+    } catch (e) {
+      if (e instanceof Error && !('isAxiosError' in e)) toast.error(e.message)
+    } finally {
+      setImprimindo(null)
+    }
+  }
+
+  /** Imprime de uma vez os cupons de todos os tickets do filtro (período, status, operador e busca). */
+  async function imprimirFiltrados() {
+    const lista = filtrados
+    if (lista.length === 0) return
+    if (lista.length > MAX_CUPONS_LOTE) {
+      toast.error(`São ${lista.length} tickets. Imprima no máximo ${MAX_CUPONS_LOTE} por vez: filtre um período menor.`)
+      return
+    }
+    if (!window.confirm(`Imprimir ${lista.length} cupom(ns) do filtro atual?`)) return
+    setImprimindoLote(true)
+    try {
+      // a tela lista do mais novo para o mais antigo; no papel, em ordem cronológica
+      const ids = lista.map(t => t.id).reverse()
+      const [{ data }, config] = await Promise.all([
+        api.post<{ venda: Venda; nfce: Nfce | null }[]>('/auditoria/tickets/cupons', ids),
+        configCupom ?? api.get<ConfiguracaoComprovante>('/comprovante/configuracao').then(r => r.data),
+      ])
+      const operador = new Map(lista.map(t => [t.id, t.operadorNome ?? '']))
+      imprimirCupons(data.map(c => ({ venda: c.venda, nfce: c.nfce, operador: operador.get(c.venda.id) ?? '' })), config, 1)
+    } catch (e) {
+      if (e instanceof Error && !('isAxiosError' in e)) toast.error(e.message)
+    } finally {
+      setImprimindoLote(false)
+    }
+  }
 
   const alternar = (id: number) =>
     setAbertos(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
@@ -110,6 +167,10 @@ export default function TicketsSaidaRelatorio() {
       <Button variant="secondary" size="sm" disabled={filtrados.length === 0}
         onClick={() => baixarCsv(filtrados, `${p.inicio}_a_${p.fim}`)}>
         <Download size={14} /> Exportar CSV
+      </Button>
+      <Button variant="secondary" size="sm" disabled={filtrados.length === 0 || imprimindoLote}
+        onClick={imprimirFiltrados} title="Imprime o cupom de cada ticket listado pelo filtro atual">
+        <Printer size={14} /> {imprimindoLote ? 'Preparando...' : `Imprimir cupons (${filtrados.length})`}
       </Button>
     </>
   )
@@ -140,6 +201,7 @@ export default function TicketsSaidaRelatorio() {
                 <TH>Pagamento</TH>
                 <TH align="right">Total</TH>
                 <TH align="center">Status</TH>
+                <TH className="print:hidden" />
               </tr>
             </THead>
             <TBody>
@@ -163,11 +225,18 @@ export default function TicketsSaidaRelatorio() {
                       <TD className="text-xs text-gray-500">{t.formasPagamento || '—'}</TD>
                       <TD align="right" className={`tabular-nums font-medium ${cancelado ? 'line-through text-gray-400' : ''}`}>{formatBRL(t.total)}</TD>
                       <TD align="center"><StatusBadge tone={cfg.tone}>{cfg.label}</StatusBadge></TD>
+                      <TD align="center" className="print:hidden">
+                        <button type="button" onClick={() => reimprimir(t)} disabled={imprimindo === t.id}
+                          className="text-gray-400 hover:text-primary-600 disabled:opacity-40"
+                          title="Imprimir cupom" aria-label={`Imprimir cupom do ticket ${t.id}`}>
+                          <Printer size={16} />
+                        </button>
+                      </TD>
                     </TR>
                     {(aberto || cancelado) && (
                       <tr className={`${cancelado ? 'bg-danger-50/40' : 'bg-gray-50'} ${aberto ? '' : 'hidden print:table-row'}`}>
                         <td />
-                        <td colSpan={7} className="px-4 pb-3 pt-1">
+                        <td colSpan={8} className="px-4 pb-3 pt-1">
                           {cancelado && t.observacao && <p className="text-xs text-danger-700 mb-1">{t.observacao}</p>}
                           {t.itens.length === 0 ? (
                             <p className="text-xs text-gray-400">Sem itens.</p>

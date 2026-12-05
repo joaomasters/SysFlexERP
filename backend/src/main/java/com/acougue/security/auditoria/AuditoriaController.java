@@ -41,4 +41,18 @@ public class AuditoriaController {
             @RequestParam(required = false) Long operadorId) {
         return ResponseEntity.ok(ticketsSaidaService.listar(inicio, fim, status, operadorId));
     }
+
+    /** Venda completa do ticket (e a NFC-e, se houver), para reimprimir o cupom como no PDV. */
+    @ExigirPermissao(modulo = Modulo.AUDITORIA, acao = Acao.VER)
+    @GetMapping("/tickets/{id}/cupom")
+    public ResponseEntity<TicketsSaidaService.CupomTicketDTO> cupom(@PathVariable Long id) {
+        return ResponseEntity.ok(ticketsSaidaService.cupom(id));
+    }
+
+    /** Vários tickets de uma vez (ids no corpo), para imprimir os cupons do filtro em lote. */
+    @ExigirPermissao(modulo = Modulo.AUDITORIA, acao = Acao.VER)
+    @PostMapping("/tickets/cupons")
+    public ResponseEntity<List<TicketsSaidaService.CupomTicketDTO>> cupons(@RequestBody List<Long> ids) {
+        return ResponseEntity.ok(ticketsSaidaService.cupons(ids));
+    }
 }

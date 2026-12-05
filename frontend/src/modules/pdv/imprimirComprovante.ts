@@ -21,11 +21,28 @@ export function imprimirComprovante(
   vias = config.vias,
   nfce?: Nfce | null,
 ) {
-  const umaVia = renderToStaticMarkup(createElement(ReciboCupom, { venda, operador, config, pagamentos, nfce }))
-  const corpo = Array.from({ length: Math.max(1, vias) }, (_, i) =>
-    `<div style="${i > 0 ? 'page-break-before: always;' : ''}">${umaVia}</div>`).join('')
+  imprimirCupons([{ venda, operador, pagamentos, nfce }], config, vias)
+}
 
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Cupom ${venda.id}</title>
+export interface CupomParaImprimir {
+  venda: Venda
+  operador: string
+  pagamentos?: PagamentoCupom[]
+  nfce?: Nfce | null
+}
+
+/** Vários cupons num só trabalho de impressão, cada via em sua própria "página" da bobina. */
+export function imprimirCupons(cupons: CupomParaImprimir[], config: ConfiguracaoComprovante, vias = 1) {
+  if (cupons.length === 0) return
+  const paginas = cupons.flatMap(({ venda, operador, pagamentos, nfce }) => {
+    const umaVia = renderToStaticMarkup(createElement(ReciboCupom, { venda, operador, config, pagamentos, nfce }))
+    return Array.from({ length: Math.max(1, vias) }, () => umaVia)
+  })
+  const corpo = paginas.map((p, i) =>
+    `<div style="${i > 0 ? 'page-break-before: always;' : ''}">${p}</div>`).join('')
+  const titulo = cupons.length === 1 ? `Cupom ${cupons[0].venda.id}` : `Cupons (${cupons.length})`
+
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${titulo}</title>
     <style>
       /* página = área que a cabeça imprime (72 mm na bobina de 80); o cupom
          fica alinhado à esquerda, mais estreito pela margem à direita */

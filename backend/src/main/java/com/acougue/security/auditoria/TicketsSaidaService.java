@@ -5,6 +5,9 @@ import com.acougue.entity.PagamentoVenda;
 import com.acougue.entity.Usuario;
 import com.acougue.entity.Venda;
 import com.acougue.exception.BusinessException;
+import com.acougue.modules.fiscal.emissao.NfceService;
+import com.acougue.modules.fiscal.emissao.dto.NfceDTO;
+import jakarta.persistence.EntityNotFoundException;
 import com.acougue.repository.UsuarioRepository;
 import com.acougue.repository.VendaRepository;
 import lombok.RequiredArgsConstructor;
@@ -28,9 +31,12 @@ public class TicketsSaidaService {
 
     /** Limite do período: o relatório carrega os itens de todas as vendas de uma vez. */
     private static final int MAX_DIAS = 93;
+    /** Limite da impressão em lote de cupons. */
+    static final int MAX_CUPONS_LOTE = 500;
 
     private final VendaRepository vendaRepo;
     private final UsuarioRepository usuarioRepo;
+    private final NfceService nfceService;
 
     @Transactional(readOnly = true)
     public List<TicketSaidaDTO> listar(LocalDate inicio, LocalDate fim, String status, Long operadorId) {
@@ -53,6 +59,36 @@ public class TicketsSaidaService {
 
         return vendas.stream().map(v -> paraDto(v, nomes)).toList();
     }
+
+    /** Venda completa de um ticket (qualquer status) e a NFC-e dela, se houver: para reimprimir o cupom. */
+    @Transactional(readOnly = true)
+    public CupomTicketDTO cupom(Long vendaId) {
+        Venda venda = vendaRepo.findById(vendaId)
+                .orElseThrow(() -> new EntityNotFoundException("Ticket não encontrado: " + vendaId));
+        return paraCupom(venda);
+    }
+
+    /** Vários tickets de uma vez, na ordem pedida: para imprimir os cupons do filtro em lote. */
+    @Transactional(readOnly = true)
+    public List<CupomTicketDTO> cupons(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        if (ids.size() > MAX_CUPONS_LOTE) {
+            throw new BusinessException("Imprima no máximo " + MAX_CUPONS_LOTE + " cupons por vez: filtre um período menor.");
+        }
+        Map<Long, Venda> porId = vendaRepo.findAllById(ids).stream()
+                .collect(Collectors.toMap(Venda::getId, v -> v));
+        return ids.stream().distinct().map(porId::get).filter(Objects::nonNull).map(this::paraCupom).toList();
+    }
+
+    private CupomTicketDTO paraCupom(Venda venda) {
+        // carrega as coleções aqui: a resposta é serializada fora da transação
+        venda.getItens().forEach(i -> i.getProduto().getNome());
+        venda.getPagamentos().size();
+        if (venda.getCliente() != null) venda.getCliente().getNome();
+        return new CupomTicketDTO(venda, nfceService.daVenda(venda.getId()).orElse(null));
+    }
+
+    public record CupomTicketDTO(Venda venda, NfceDTO nfce) {}
 
     private TicketSaidaDTO paraDto(Venda v, Map<Long, String> nomes) {
         String formas = v.getPagamentos().stream()
