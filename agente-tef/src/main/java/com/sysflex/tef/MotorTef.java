@@ -94,9 +94,14 @@ public final class MotorTef {
         }).get(60, TimeUnit.SECONDS);
     }
 
-    private String parametrosConfiguracao() {
-        if (config.cnpjLoja().isEmpty() || config.cnpjSoftwareHouse().isEmpty()) return "";
-        return "[ParmsClient=1=" + config.cnpjLoja() + ";2=" + config.cnpjSoftwareHouse() + "]";
+    /**
+     * Parâmetros do ConfiguraIntSiTefInterativoEx: os CNPJs da loja e da software house (ParmsClient) e o
+     * que o provedor do SiTef (ex.: GéRun) mandar acrescentar, em {@code sitef.parametros-adicionais}.
+     */
+    String parametrosConfiguracao() {
+        String parms = config.cnpjLoja().isEmpty() || config.cnpjSoftwareHouse().isEmpty() ? ""
+                : "[ParmsClient=1=" + config.cnpjLoja() + ";2=" + config.cnpjSoftwareHouse() + "]";
+        return parms + config.sitefParametrosAdicionais();
     }
 
     public Integer pinpadPresente() {

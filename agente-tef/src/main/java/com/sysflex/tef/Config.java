@@ -24,6 +24,7 @@ public record Config(
         String sitefTerminal,
         Path sitefPasta,
         String sitefDll,
+        String sitefParametrosAdicionais,
         String cnpjLoja,
         String cnpjSoftwareHouse,
         String operador,
@@ -34,6 +35,8 @@ public record Config(
 
     public static final String ARQUIVO = "agente-tef.properties";
     public static final int PORTA_PADRAO = 17580;
+    /** CNPJ da JGP Tecnologia, a software house do SysFlex, informado ao SiTef em todo caixa (ParmsClient). */
+    public static final String CNPJ_SOFTWARE_HOUSE_PADRAO = "57142219000142";
     public static final List<String> ORIGENS_PADRAO = List.of(
             "https://sysflexerp.vercel.app",
             "https://sysflexerpdev.vercel.app",
@@ -74,8 +77,9 @@ public record Config(
                 p.getProperty("sitef.terminal", "").trim(),
                 pastaSitef.isEmpty() ? pasta.resolve("clisitef") : Path.of(pastaSitef),
                 p.getProperty("sitef.dll", "CliSiTef64I").trim(),
+                p.getProperty("sitef.parametros-adicionais", "").trim(),
                 somenteDigitos(p.getProperty("cnpj.loja", "")),
-                somenteDigitos(p.getProperty("cnpj.software-house", "")),
+                somenteDigitos(p.getProperty("cnpj.software-house", CNPJ_SOFTWARE_HOUSE_PADRAO)),
                 p.getProperty("operador", "CAIXA").trim(),
                 lista,
                 Integer.parseInt(p.getProperty("tempo-resposta-segundos", "180").trim()));
@@ -87,6 +91,10 @@ public record Config(
         if (sitefIp.isEmpty()) throw new IllegalStateException("Defina sitef.ip em " + ARQUIVO);
         if (!sitefLoja.matches("[0-9A-Za-z]{1,8}")) throw new IllegalStateException("sitef.loja deve ter até 8 caracteres");
         if (!sitefTerminal.matches("[0-9A-Za-z]{1,8}")) throw new IllegalStateException("sitef.terminal deve ter até 8 caracteres");
+        if (!cnpjLoja.matches("\\d{14}")) throw new IllegalStateException("Defina cnpj.loja (14 dígitos) em " + ARQUIVO);
+        if (!cnpjSoftwareHouse.matches("\\d{14}")) throw new IllegalStateException("cnpj.software-house deve ter 14 dígitos");
+        if (!sitefParametrosAdicionais.isEmpty() && !sitefParametrosAdicionais.matches("(\\[[^\\[\\]]+\\])+"))
+            throw new IllegalStateException("sitef.parametros-adicionais deve estar no formato [Nome=valor][Outro=valor]");
     }
 
     public boolean origemPermitida(String origem) {
