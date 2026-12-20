@@ -14,11 +14,13 @@ O agente liga o PDV do SysFlex (no navegador) ao pinpad, pelo CliSiTef.
    Ele começa em modo SIMULADO, que não cobra nada e serve para testar o PDV.
 
 4. Para cobrar de verdade:
-   a. Copie o kit do CliSiTef (CliSiTef64I.dll, CliSiTef.ini e os demais arquivos do kit)
-      para C:\ProgramData\SysFlexTEF\clisitef
-   b. No CliSiTef.ini, configure a porta do pinpad conforme o manual do kit.
-   c. No agente-tef.properties: modo=SITEF, sitef.ip, sitef.loja, sitef.terminal,
-      cnpj.loja e cnpj.software-house.
+   a. Copie o kit do CliSiTef entregue pela GéRun (CliSiTef64I.dll, CliSiTef.ini e os demais
+      arquivos do kit) para C:\ProgramData\SysFlexTEF\clisitef
+   b. No CliSiTef.ini, configure a porta do pinpad (e o TLS, se a GéRun pedir) conforme a
+      orientação da GéRun.
+   c. No agente-tef.properties: modo=SITEF, sitef.ip (endereço do SiTef da GéRun), sitef.loja,
+      sitef.terminal (o código DESTE caixa) e cnpj.loja. Se a GéRun passar parâmetros extras,
+      coloque em sitef.parametros-adicionais.
    d. Reinicie o computador.
 
 5. No SysFlex: Administração > Maquininhas > Nova maquininha

@@ -137,9 +137,10 @@ PDV (navegador) ⇄ SysFlex Agente TEF (127.0.0.1:17580) ⇄ CliSiTef ⇄ pinpad
 
 | Item | Quem fornece |
 |---|---|
-| Kit do CliSiTef para Windows 64 bits (`CliSiTef64I.dll`, `CliSiTef.ini` e demais arquivos) e documentação | Fiserv / Software Express, para a software house (JGP Tecnologia) |
+| Kit do CliSiTef para Windows 64 bits (`CliSiTef64I.dll`, `CliSiTef.ini` e demais arquivos) e documentação | **GéRun** (grupo Gertec), parceira SiTef da JGP Tecnologia; habilitação junto à Fiserv e homologação pelo chamado GRN-23511 |
 | SiTef de homologação e roteiro de homologação da automação comercial | Fiserv / Software Express |
-| Endereço do SiTef, código da loja e código de terminal de cada caixa | Sicredi (ou o provedor SiTef da loja) |
+| Endereço do SiTef (servidor da GéRun) e eventuais parâmetros extras | GéRun |
+| Código da loja e código de terminal de cada caixa | Sicredi / GéRun (cada caixa tem o seu; o terminal acompanha o pinpad) |
 
 Esses dados ficam só no arquivo de configuração do computador do caixa. Não vão para o SysFlex, para o
 repositório nem para conversas.
@@ -163,8 +164,10 @@ cd agente-tef
 4. Para cobrar de verdade:
    - copie o kit do CliSiTef para `C:\ProgramData\SysFlexTEF\clisitef` e configure a porta do pinpad no
      `CliSiTef.ini`, conforme o manual do kit;
-   - em `C:\ProgramData\SysFlexTEF\agente-tef.properties` preencha `modo=SITEF`, `sitef.ip`, `sitef.loja`,
-     `sitef.terminal`, `cnpj.loja` e `cnpj.software-house`;
+   - em `C:\ProgramData\SysFlexTEF\agente-tef.properties` preencha `modo=SITEF`, `sitef.ip` (endereço do
+     SiTef da GéRun: IP ou nome, `:porta` se houver, vários separados por `;`), `sitef.loja`, `sitef.terminal`
+     e `cnpj.loja`. `cnpj.software-house` já vem com o CNPJ da JGP. Parâmetros extras que a GéRun pedir vão em
+     `sitef.parametros-adicionais` (`[Nome=valor][Outro=valor]`); TLS e porta do pinpad ficam no `CliSiTef.ini`;
    - reinicie o computador.
 
 **No SysFlex:** *Maquininhas → Nova maquininha*, adquirente **Sicredi**, integração **Agente local (TEF)**,
