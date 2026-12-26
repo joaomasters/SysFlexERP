@@ -183,6 +183,23 @@ export default function TicketsSaidaRelatorio() {
                                   </tr>
                                 ))}
                               </tbody>
+                              {Number(t.desconto) > 0 && (
+                                // Desconto da venda (não de um item): sem esta linha, os itens somavam mais que o total
+                                <tfoot className="text-gray-600">
+                                  <tr className="border-t border-gray-300">
+                                    <td className="py-1" colSpan={3}>Subtotal</td>
+                                    <td className="py-1 text-right tabular-nums">{formatBRL(t.subtotal)}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-1" colSpan={3}>Desconto na venda</td>
+                                    <td className="py-1 text-right tabular-nums text-warning-700">− {formatBRL(t.desconto)}</td>
+                                  </tr>
+                                  <tr className="font-semibold text-gray-800">
+                                    <td className="py-1" colSpan={3}>Total</td>
+                                    <td className="py-1 text-right tabular-nums">{formatBRL(t.total)}</td>
+                                  </tr>
+                                </tfoot>
+                              )}
                             </table>
                           )}
                         </td>
