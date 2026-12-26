@@ -35,6 +35,18 @@ public class ValidadorSessao implements CacheDaEmpresa {
         this.jdbc = jdbc;
     }
 
+    /**
+     * O banco não respondeu à checagem da sessão (conexão esgotada, banco reiniciando, deploy).
+     * Não é "usuário inativo": a requisição recebe 503 e o token continua valendo. Antes, esse caso
+     * virava 401, o PDV apagava o token e mandava todo mundo para o login ("perdi o acesso").
+     */
+    public static class SessaoIndisponivelException extends RuntimeException {
+        public SessaoIndisponivelException(Throwable causa) {
+            super("Não foi possível conferir a sessão agora", causa);
+        }
+    }
+
+    /** @throws SessaoIndisponivelException se o banco não respondeu (nada vai para o cache) */
     public boolean sessaoAtiva(UsuarioAutenticado usuario) {
         String schema = usuario.getTenantSchema();
         Long usuarioId = usuario.getUsuarioId();
@@ -74,7 +86,7 @@ public class ValidadorSessao implements CacheDaEmpresa {
                     "SELECT versao_cache FROM public.tenants WHERE schema_name = ?", Long.class, schema);
             return versao.isEmpty() ? new long[]{0, 0} : new long[]{1, versao.get(0)};
         } catch (Exception e) {
-            return new long[]{0, 0}; // na dúvida, não autentica
+            throw new SessaoIndisponivelException(e); // não autentica, mas também não desloga
         }
     }
 
@@ -92,7 +104,7 @@ public class ValidadorSessao implements CacheDaEmpresa {
             boolean ativo = !usuario.isEmpty() && Boolean.TRUE.equals(usuario.get(0));
             return new long[]{ativo ? 1 : 0, versao};
         } catch (Exception e) {
-            return new long[]{0, 0}; // na dúvida, não autentica
+            throw new SessaoIndisponivelException(e); // não autentica, mas também não desloga
         }
     }
 }
