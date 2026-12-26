@@ -8,6 +8,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Data
@@ -22,6 +23,12 @@ public class FecharVendaDTO {
     @NotEmpty
     @Valid
     private List<PagamentoDTO> pagamentos;
+
+    /**
+     * Total que o operador viu na tela ao receber. Se não for o da comanda no servidor, a venda não é
+     * finalizada (409 VALOR_DIVERGENTE). Opcional: telas antigas ainda abertas não enviam.
+     */
+    private BigDecimal totalConferido;
 
     /**
      * Só enviada quando o fiado passa do limite de crédito do cliente (o servidor responde 409 e o

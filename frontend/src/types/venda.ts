@@ -90,6 +90,8 @@ export interface PagamentoDTO {
 export interface FecharVendaDTO {
   vendaId: number
   pagamentos: PagamentoDTO[]
+  /** Total que estava na tela: o servidor recusa o fechamento se for diferente do da comanda */
+  totalConferido?: number
 }
 
 export interface FaturamentoCliente {

@@ -1,7 +1,9 @@
 package com.acougue.repository;
 
 import com.acougue.entity.Venda;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -9,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface VendaRepository extends JpaRepository<Venda, Long> {
@@ -16,6 +19,11 @@ public interface VendaRepository extends JpaRepository<Venda, Long> {
     List<Venda> findByClienteIdOrderByDataVendaDesc(Long clienteId);
 
     List<Venda> findByCaixaIdAndStatus(Long caixaId, String status);
+
+    /** Trava a venda enquanto itens, total ou situação mudam (requisições ao mesmo tempo). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT v FROM Venda v WHERE v.id = :id")
+    Optional<Venda> buscarParaAtualizar(@Param("id") Long id);
 
     /** Extrato de faturamento: [id, dataVenda, total, troco, nfceStatus] das vendas fechadas do período. */
     @Query("SELECT v.id, v.dataVenda, v.total, v.troco, v.nfceStatus FROM Venda v " +
