@@ -96,11 +96,11 @@ export default function ModalPagamento({
   const semTroco  = metodo !== 'DINHEIRO' && metodo !== 'CHEQUE'
   const acimaDoRestante = semTroco && valor > restante + 0.009
 
-  // A cada pagamento lançado (ou total corrigido pela conferência), o valor já vem com o que falta
+  // A cada pagamento lançado, o valor já vem com o que falta para o próximo
   useEffect(() => {
     setValor(restante > 0 ? Math.round(restante * 100) / 100 : 0)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totalPago, totalVenda])
+  }, [totalPago])
 
   // F1–F6 e F9 escolhem o método, como clicar no botão (inclusive travado com cobrança em andamento)
   const escolherRef = useRef<(tecla: string) => void>(() => undefined)

@@ -83,9 +83,7 @@ class PdvServiceLimiteFiadoTest {
     private Venda preparar(String limite, String saldoAberto, String total) {
         Cliente c = cliente(limite);
         Venda v = venda(c, total);
-        when(vendaRepo.buscarParaAtualizar(31L)).thenReturn(Optional.of(v));
-        when(itensRepo.findByVendaId(31L)).thenReturn(List.of(ItensVenda.builder().id(1L).venda(v)
-                .quantidade(BigDecimal.ONE).totalItem(v.getTotal()).build()));
+        when(vendaRepo.findById(31L)).thenReturn(Optional.of(v));
         when(clienteRepo.buscarParaAtualizar(7L)).thenReturn(Optional.of(c));
         when(contasRepo.saldoAberto(7L)).thenReturn(new BigDecimal(saldoAberto));
         return v;
@@ -204,9 +202,7 @@ class PdvServiceLimiteFiadoTest {
     void semLimiteCadastrado() {
         Cliente c = cliente("0.00");
         Venda v = venda(c, "5000.00");
-        when(vendaRepo.buscarParaAtualizar(31L)).thenReturn(Optional.of(v));
-        when(itensRepo.findByVendaId(31L)).thenReturn(List.of(ItensVenda.builder().id(1L).venda(v)
-                .quantidade(BigDecimal.ONE).totalItem(v.getTotal()).build()));
+        when(vendaRepo.findById(31L)).thenReturn(Optional.of(v));
         when(clienteRepo.buscarParaAtualizar(7L)).thenReturn(Optional.of(c));
         permitirFechamento();
 
@@ -246,9 +242,7 @@ class PdvServiceLimiteFiadoTest {
     void vendaSemFiado() {
         Cliente c = cliente("1000.00");
         Venda v = venda(c, "50.00");
-        when(vendaRepo.buscarParaAtualizar(31L)).thenReturn(Optional.of(v));
-        when(itensRepo.findByVendaId(31L)).thenReturn(List.of(ItensVenda.builder().id(1L).venda(v)
-                .quantidade(BigDecimal.ONE).totalItem(v.getTotal()).build()));
+        when(vendaRepo.findById(31L)).thenReturn(Optional.of(v));
         permitirFechamento();
 
         service.fecharVenda(fechar(null, pag("DINHEIRO", "50.00")));

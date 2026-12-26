@@ -183,8 +183,8 @@ class PdvServiceTest {
         pag.setValor(new BigDecimal("60.00"));
         dto.setPagamentos(List.of(pag));
 
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
-        when(itensRepo.findByVendaId(1L)).thenReturn(itensSomando(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         Venda resultado = service.fecharVenda(dto);
@@ -210,8 +210,8 @@ class PdvServiceTest {
 
         Usuario operador = Usuario.builder().id(10L).percentualComissao(new BigDecimal("2.50")).build();
 
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
-        when(itensRepo.findByVendaId(1L)).thenReturn(itensSomando(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(usuarioRepo.findById(10L)).thenReturn(Optional.of(operador));
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -219,12 +219,6 @@ class PdvServiceTest {
 
         assertThat(resultado.getPercentualComissao()).isEqualByComparingTo("2.50");
         assertThat(resultado.getValorComissao()).isEqualByComparingTo("2.25"); // 89,90 × 2,5% = 2,2475
-    }
-
-    /** Um item só, no valor do total da venda: o fechamento confere os dois. */
-    private List<ItensVenda> itensSomando(Venda venda) {
-        return List.of(ItensVenda.builder().id(1L).venda(venda).produto(picanha)
-                .quantidade(BigDecimal.ONE).totalItem(venda.getTotal()).build());
     }
 
     private PagamentoDTO pagamento(String forma, String valor) {
@@ -244,8 +238,8 @@ class PdvServiceTest {
         dto.setVendaId(1L);
         dto.setPagamentos(List.of(pagamento("DEBITO", "40.00"), pagamento("CREDITO", "30.00"),
                 pagamento("VOUCHER", "20.00"), pagamento("DINHEIRO", "20.00")));
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
-        when(itensRepo.findByVendaId(1L)).thenReturn(itensSomando(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         Venda resultado = service.fecharVenda(dto);
@@ -264,8 +258,7 @@ class PdvServiceTest {
         FecharVendaDTO dto = new FecharVendaDTO();
         dto.setVendaId(1L);
         dto.setPagamentos(List.of(pagamento("DEBITO", "40.00"), pagamento("CREDITO", "70.00")));
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
-        when(itensRepo.findByVendaId(1L)).thenReturn(itensSomando(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
 
         assertThatThrownBy(() -> service.fecharVenda(dto))
                 .isInstanceOf(BusinessException.class)
@@ -288,8 +281,7 @@ class PdvServiceTest {
         pag.setValor(new BigDecimal("80.00"));
         dto.setPagamentos(List.of(pag));
 
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
-        when(itensRepo.findByVendaId(1L)).thenReturn(itensSomando(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
 
         assertThatThrownBy(() -> service.fecharVenda(dto))
                 .isInstanceOf(BusinessException.class)
@@ -312,8 +304,7 @@ class PdvServiceTest {
         pag.setValor(new BigDecimal("50.00"));
         dto.setPagamentos(List.of(pag));
 
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
-        when(itensRepo.findByVendaId(1L)).thenReturn(itensSomando(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
 
 
 
@@ -342,7 +333,7 @@ class PdvServiceTest {
         pag.setValor(new BigDecimal("90.00"));
         dto.setPagamentos(List.of(pag));
 
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
         when(itensRepo.findByVendaId(1L)).thenReturn(List.of(item));
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -374,10 +365,10 @@ class PdvServiceTest {
                 .status(StatusTransacaoTerminal.APROVADA).provedor(ProvedorPagamento.MERCADO_PAGO)
                 .nsu("123456").autorizacao("A1B2C3").bandeira("visa").build();
 
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
         when(transacaoTerminalService.validarParaPagamento(7L, 1L, "CREDITO", new BigDecimal("50.00")))
                 .thenReturn(transacao);
-        when(itensRepo.findByVendaId(1L)).thenReturn(itensSomando(venda));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         service.fecharVenda(dto);
@@ -407,8 +398,7 @@ class PdvServiceTest {
         dto.setVendaId(1L);
         dto.setPagamentos(List.of(pag));
 
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
-        when(itensRepo.findByVendaId(1L)).thenReturn(itensSomando(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
         when(transacaoTerminalService.validarParaPagamento(any(), any(), any(), any()))
                 .thenThrow(new BusinessException("não está aprovada"));
 
@@ -426,7 +416,7 @@ class PdvServiceTest {
         Venda venda = Venda.builder()
                 .id(1L).status("ABERTA").caixa(caixaAberto).build();
 
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(autorizacaoAdminService.validar(any(), eq("admin"), eq("segredo")))
                 .thenReturn(Usuario.builder().nome("Admin").login("admin").build());
@@ -442,7 +432,7 @@ class PdvServiceTest {
     @DisplayName("cancelarVenda: credencial de administrador inválida não cancela a venda")
     void cancelarVenda_semAutorizacaoValida_naoCancela() {
         Venda venda = Venda.builder().id(1L).status("ABERTA").caixa(caixaAberto).build();
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
         when(autorizacaoAdminService.validar(any(), any(), any()))
                 .thenThrow(new BusinessException("Login ou senha de administrador inválidos."));
 
@@ -459,7 +449,7 @@ class PdvServiceTest {
         Venda venda = Venda.builder()
                 .id(1L).status("FECHADA").build();
 
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
 
         assertThatThrownBy(() -> service.cancelarVenda(1L, new AutorizacaoOperacaoDTO("admin", "segredo", null)))
                 .isInstanceOf(EntityNotFoundException.class)
@@ -514,9 +504,9 @@ class PdvServiceTest {
     void fecharVenda_comandaFisicaVaiParaCaixaQueRecebe() {
         Venda venda = comandaDoBalcao(42L);
         Caixa caixaDoCaixa = Caixa.builder().id(2L).operadorId(20L).status("ABERTO").valorAbertura(BigDecimal.ZERO).build();
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
         when(caixaRepo.findFirstByOperadorIdAndStatus(20L, "ABERTO")).thenReturn(Optional.of(caixaDoCaixa));
-        when(itensRepo.findByVendaId(1L)).thenReturn(itensSomando(venda));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         Venda resultado = service.fecharVenda(pagamentoEmDinheiro(20L));
@@ -530,8 +520,8 @@ class PdvServiceTest {
     @DisplayName("fecharVenda: comanda sem cartão continua no próprio caixa (fluxo de sempre)")
     void fecharVenda_semCartaoNaoTrocaCaixa() {
         Venda venda = comandaDoBalcao(null);
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
-        when(itensRepo.findByVendaId(1L)).thenReturn(itensSomando(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         Venda resultado = service.fecharVenda(pagamentoEmDinheiro(20L));

@@ -27,7 +27,7 @@ public interface VendaRepository extends JpaRepository<Venda, Long> {
     @Query("SELECT v.comandaFisicaId, v.id FROM Venda v WHERE v.status = 'ABERTA' AND v.comandaFisicaId IS NOT NULL")
     List<Object[]> cartoesEmUso();
 
-    /** Trava a venda enquanto itens, total, situação ou cartão mudam (requisições ao mesmo tempo). */
+    /** Trava a venda enquanto o cartão é vinculado ou desvinculado (dois caixas ao mesmo tempo). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT v FROM Venda v WHERE v.id = :id")
     Optional<Venda> buscarParaAtualizar(@Param("id") Long id);

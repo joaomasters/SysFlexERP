@@ -3,7 +3,6 @@ package com.acougue.modules.pdv;
 import com.acougue.entity.*;
 import com.acougue.exception.BusinessException;
 import com.acougue.exception.LimiteCreditoExcedidoException;
-import com.acougue.exception.ValorDivergenteException;
 import com.acougue.modules.balanca.EanBalancaParser;
 import com.acougue.modules.balanca.dto.EanParseResult;
 import com.acougue.modules.estoque.EstoqueService;
@@ -14,7 +13,6 @@ import com.acougue.security.AutorizacaoAdminService;
 import com.acougue.security.auditoria.AuditoriaService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
-import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -149,7 +147,7 @@ public class PdvService {
 
     @Transactional
     public Venda adicionarItem(Long vendaId, ItemVendaDTO dto) {
-        Venda venda = travarVendaAberta(vendaId);
+        Venda venda = buscarVendaAberta(vendaId);
         Produto produto = produtoRepo.findById(dto.getProdutoId())
                 .orElseThrow(() -> new EntityNotFoundException("Produto não encontrado: " + dto.getProdutoId()));
 
@@ -194,7 +192,7 @@ public class PdvService {
      */
     @Transactional
     public Venda removerItem(Long vendaId, Long itemId, AutorizacaoOperacaoDTO autorizacao) {
-        Venda venda = travarVendaAberta(vendaId);
+        Venda venda = buscarVendaAberta(vendaId);
         // Só itens desta comanda (antes apagava pelo id qualquer item, até de outra venda)
         ItensVenda item = itemDaVenda(vendaId, itemId);
         Usuario administrador = autorizarAdministrador(venda, autorizacao);
@@ -214,7 +212,7 @@ public class PdvService {
      */
     @Transactional
     public Venda alterarQuantidadeItem(Long vendaId, Long itemId, BigDecimal quantidade) {
-        Venda venda = travarVendaAberta(vendaId);
+        Venda venda = buscarVendaAberta(vendaId);
         ItensVenda item = itemDaVenda(vendaId, itemId);
         if (ehEtiquetaBalanca(item.getEan13Lido())) {
             throw new BusinessException("O peso vem da etiqueta da balança. Para mudar, exclua o item e bipe outra etiqueta.");
@@ -270,7 +268,7 @@ public class PdvService {
      */
     @Transactional
     public Venda aplicarDescontoItem(Long vendaId, Long itemId, BigDecimal valor) {
-        Venda venda = travarVendaAberta(vendaId);
+        Venda venda = buscarVendaAberta(vendaId);
         ItensVenda item = itensRepo.findById(itemId)
                 .filter(i -> i.getVenda().getId().equals(vendaId))
                 .orElseThrow(() -> new EntityNotFoundException("Item não encontrado nesta venda: " + itemId));
@@ -298,23 +296,9 @@ public class PdvService {
         return vendaRepo.save(venda);
     }
 
-    /**
-     * Refaz a conta da comanda aberta a partir dos itens. O PDV chama quando o total da tela não bate
-     * com a soma dos itens, antes de abrir o pagamento. Sem divergência, só devolve a comanda.
-     */
     @Transactional
-    public Venda conferirTotal(Long vendaId) {
-        Venda venda = travarVendaAberta(vendaId);
-        corrigirTotalDivergente(venda);
-        return venda;
-    }
-
-    // noRollbackFor: a venda não é finalizada, mas a correção do total e a auditoria dela ficam gravadas.
-    // Nada mais foi gravado até ali: a conferência é o primeiro passo do fechamento.
-    @Transactional(noRollbackFor = ValorDivergenteException.class)
     public Venda fecharVenda(FecharVendaDTO dto) {
-        Venda venda = travarVendaAberta(dto.getVendaId());
-        conferirValores(venda, dto.getTotalConferido());
+        Venda venda = buscarVendaAberta(dto.getVendaId());
         transferirComandaFisicaParaCaixaQueRecebe(venda, dto.getOperadorRecebimentoId());
 
         BigDecimal totalPago = dto.getPagamentos().stream()
@@ -432,7 +416,7 @@ public class PdvService {
      */
     @Transactional
     public Venda cancelarVenda(Long vendaId, AutorizacaoOperacaoDTO autorizacao) {
-        Venda venda = travarVendaAberta(vendaId);
+        Venda venda = buscarVendaAberta(vendaId);
         Usuario administrador = autorizarAdministrador(venda, autorizacao);
 
         String itens = venda.getItens().isEmpty() ? "sem itens"
@@ -536,46 +520,13 @@ public class PdvService {
                 .build();
     }
 
-    /** Soma os itens gravados e atualiza subtotal e total. Exige a venda travada (travarVendaAberta). */
     private void recalcularTotais(Venda venda) {
         BigDecimal subtotal = itensRepo.findByVendaId(venda.getId()).stream()
                 .map(ItensVenda::getTotalItem)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
-        BigDecimal desconto = venda.getDesconto() == null ? BigDecimal.ZERO : venda.getDesconto();
         venda.setSubtotal(subtotal);
-        venda.setTotal(subtotal.subtract(desconto).setScale(2, RoundingMode.HALF_UP));
-        // Carrega a lista ainda com a trava. Se ficasse para a montagem da resposta (depois do commit),
-        // ela poderia trazer um item lançado em seguida por outra requisição, com o total antigo.
-        Hibernate.initialize(venda.getItens());
-    }
-
-    /** Refaz a conta; se o total gravado estava errado, grava o certo e registra na auditoria. */
-    private boolean corrigirTotalDivergente(Venda venda) {
-        BigDecimal gravado = venda.getTotal();
-        recalcularTotais(venda);
-        if (gravado != null && gravado.compareTo(venda.getTotal()) == 0) {
-            return false;
-        }
-        auditoriaService.registrar("PDV", "EDITAR", "Divergência de valores corrigida — Venda #" + venda.getId()
-                + ": total estava " + brl(gravado) + ", soma dos itens " + brl(venda.getTotal()));
-        vendaRepo.save(venda);
-        return true;
-    }
-
-    /** Trava de segurança do fechamento: itens, total gravado e total visto pelo operador têm de bater. */
-    private void conferirValores(Venda venda, BigDecimal totalConferido) {
-        BigDecimal gravado = venda.getTotal();
-        if (corrigirTotalDivergente(venda)) {
-            throw new ValorDivergenteException("Venda não finalizada: o total estava " + brl(gravado)
-                    + ", mas os itens somam " + brl(venda.getTotal())
-                    + ". O valor foi corrigido, confira a comanda e o pagamento.");
-        }
-        if (totalConferido != null && totalConferido.compareTo(venda.getTotal()) != 0) {
-            throw new ValorDivergenteException("Venda não finalizada: a tela mostrava " + brl(totalConferido)
-                    + ", mas a comanda está em " + brl(venda.getTotal())
-                    + ". Confira os itens e o pagamento.");
-        }
+        venda.setTotal(subtotal.subtract(venda.getDesconto()).setScale(2, RoundingMode.HALF_UP));
     }
 
     /**
@@ -652,18 +603,6 @@ public class PdvService {
         contasRepo.save(conta);
     }
 
-    /**
-     * Venda aberta com lock de escrita, para toda operação que muda itens, total ou situação. Sem a
-     * trava, dois itens lançados quase juntos (leitor rápido, internet lenta, dois caixas) não viam um
-     * ao outro na soma, e o segundo gravava o total sem o primeiro.
-     */
-    private Venda travarVendaAberta(Long id) {
-        return vendaRepo.buscarParaAtualizar(id)
-                .filter(v -> "ABERTA".equals(v.getStatus()))
-                .orElseThrow(() -> new EntityNotFoundException("Venda não encontrada ou já encerrada: " + id));
-    }
-
-    /** Só para leitura; para alterar a venda, use travarVendaAberta. */
     private Venda buscarVendaAberta(Long id) {
         return vendaRepo.findById(id)
                 .filter(v -> "ABERTA".equals(v.getStatus()))

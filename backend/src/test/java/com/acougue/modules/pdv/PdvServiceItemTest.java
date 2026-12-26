@@ -59,7 +59,7 @@ class PdvServiceItemTest {
             .precoVenda(new BigDecimal("69.90")).build();
 
     private void vendaAberta() {
-        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
         lenient().when(vendaRepo.save(any())).thenAnswer(i -> i.getArgument(0));
     }
 

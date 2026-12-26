@@ -36,13 +36,6 @@ public class GlobalExceptionHandler {
                 LocalDateTime.now()));
     }
 
-    // Total da venda diferente da soma dos itens: 409 com código, para o PDV recarregar a comanda.
-    @ExceptionHandler(ValorDivergenteException.class)
-    public ResponseEntity<Map<String, Object>> handleValorDivergente(ValorDivergenteException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
-                "message", ex.getMessage(), "status", 409, "codigo", ValorDivergenteException.CODIGO));
-    }
-
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException ex) {
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
