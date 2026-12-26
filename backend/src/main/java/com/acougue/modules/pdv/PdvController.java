@@ -112,6 +112,13 @@ public class PdvController {
         return ResponseEntity.ok(pdvService.aplicarDescontoItem(vendaId, itemId, dto.getValor()));
     }
 
+    // Refaz a conta da comanda quando o total não bate com os itens (a correção vai para a auditoria no service)
+    @ExigirPermissao(modulo = Modulo.PDV, acao = Acao.CRIAR, auditoriaPropria = true)
+    @PostMapping("/vendas/{id}/conferir-total")
+    public ResponseEntity<Venda> conferirTotal(@PathVariable Long id) {
+        return ResponseEntity.ok(pdvService.conferirTotal(id));
+    }
+
     @ExigirPermissao(modulo = Modulo.PDV, acao = Acao.CRIAR)
     @PostMapping("/vendas/fechar")
     public ResponseEntity<Venda> fecharVenda(@RequestBody @Valid FecharVendaDTO dto) {
