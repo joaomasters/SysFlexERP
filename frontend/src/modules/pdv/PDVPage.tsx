@@ -83,6 +83,7 @@ export default function PDVPage() {
   const {
     venda, comandas, loading, scanLoading, totalVenda, caixaId, semCaixa,
     adicionarItem, adicionarProduto, removerItem, aplicarDescontoItem, alterarQuantidadeItem, fecharVenda, cancelarVenda, sairDaComanda,
+    conferirParaFinalizar,
     iniciarVenda, selecionarComanda, abrirCaixa, fecharCaixa,
     vincularComandaFisica, desvincularComandaFisica,
   } = usePdv()
@@ -337,6 +338,20 @@ export default function PDVPage() {
   const sairRef = useRef(sairDaComandaAberta)
   sairRef.current = sairDaComandaAberta
 
+  // Finalizar (botão ou F10): só abre o pagamento se o total bater com a soma dos itens
+  const [conferindo, setConferindo] = useState(false)
+  const abrirPagamento = async () => {
+    if (conferindo || !venda?.itens?.length) return
+    setConferindo(true)
+    try {
+      if (await conferirParaFinalizar()) setShowPagto(true)
+    } finally {
+      setConferindo(false)
+    }
+  }
+  const abrirPagamentoRef = useRef(abrirPagamento)
+  abrirPagamentoRef.current = abrirPagamento
+
   // F6 = Desconto, F7 = Quantidade, + / − = uma unidade a mais ou a menos, F8 = Excluir (pede confirmação),
   // ↑ ↓ ou PgUp PgDn = escolher o item.
   // As setas ficam de fora nos campos: na busca, elas navegam a lista de produtos.
@@ -426,7 +441,7 @@ export default function PDVPage() {
     if (janelaAberta) return
     if (e.key === 'F3' && comandaFisicaLigada) { e.preventDefault(); setLendoCartao('LOCALIZAR') }
     if (e.key === 'F4') { e.preventDefault(); sairRef.current() }
-    if (e.key === 'F10') { e.preventDefault(); if (venda?.itens?.length) setShowPagto(true) }
+    if (e.key === 'F10') { e.preventDefault(); if (venda?.itens?.length) abrirPagamentoRef.current() }
     if (e.key === 'F2') { e.preventDefault(); buscaRef.current?.focus() }
     if (e.key === 'F9') {
       e.preventDefault()
@@ -756,8 +771,8 @@ export default function PDVPage() {
 
           {/* Botões */}
           <button
-            onClick={() => setShowPagto(true)}
-            disabled={!venda?.itens?.length || loading}
+            onClick={() => abrirPagamento()}
+            disabled={!venda?.itens?.length || loading || conferindo}
             className="py-5 rounded-2xl text-xl font-bold
                        bg-success-600 hover:bg-success-500 active:scale-95
                        disabled:bg-gray-200 disabled:text-gray-500 disabled:cursor-not-allowed

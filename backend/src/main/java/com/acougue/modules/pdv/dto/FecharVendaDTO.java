@@ -32,6 +32,12 @@ public class FecharVendaDTO {
     private AutorizacaoLimiteDTO autorizacaoLimite;
 
     /**
+     * Total que o caixa estava vendo ao finalizar. Se o total da venda no servidor for outro, o
+     * fechamento é recusado para conferir os itens. Opcional (quem não manda não é conferido).
+     */
+    private java.math.BigDecimal totalConferido;
+
+    /**
      * Quem está recebendo o pagamento: preenchido pelo controller com o usuário logado, nunca vindo
      * da tela. Usado só para comanda com cartão físico paga em outro caixa (ver PdvService.fecharVenda).
      */

@@ -183,7 +183,7 @@ class PdvServiceTest {
         pag.setValor(new BigDecimal("60.00"));
         dto.setPagamentos(List.of(pag));
 
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -210,7 +210,7 @@ class PdvServiceTest {
 
         Usuario operador = Usuario.builder().id(10L).percentualComissao(new BigDecimal("2.50")).build();
 
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(usuarioRepo.findById(10L)).thenReturn(Optional.of(operador));
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -238,7 +238,7 @@ class PdvServiceTest {
         dto.setVendaId(1L);
         dto.setPagamentos(List.of(pagamento("DEBITO", "40.00"), pagamento("CREDITO", "30.00"),
                 pagamento("VOUCHER", "20.00"), pagamento("DINHEIRO", "20.00")));
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -258,7 +258,7 @@ class PdvServiceTest {
         FecharVendaDTO dto = new FecharVendaDTO();
         dto.setVendaId(1L);
         dto.setPagamentos(List.of(pagamento("DEBITO", "40.00"), pagamento("CREDITO", "70.00")));
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
 
         assertThatThrownBy(() -> service.fecharVenda(dto))
                 .isInstanceOf(BusinessException.class)
@@ -281,7 +281,7 @@ class PdvServiceTest {
         pag.setValor(new BigDecimal("80.00"));
         dto.setPagamentos(List.of(pag));
 
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
 
         assertThatThrownBy(() -> service.fecharVenda(dto))
                 .isInstanceOf(BusinessException.class)
@@ -304,7 +304,7 @@ class PdvServiceTest {
         pag.setValor(new BigDecimal("50.00"));
         dto.setPagamentos(List.of(pag));
 
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
 
 
 
@@ -333,7 +333,7 @@ class PdvServiceTest {
         pag.setValor(new BigDecimal("90.00"));
         dto.setPagamentos(List.of(pag));
 
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(itensRepo.findByVendaId(1L)).thenReturn(List.of(item));
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -365,7 +365,7 @@ class PdvServiceTest {
                 .status(StatusTransacaoTerminal.APROVADA).provedor(ProvedorPagamento.MERCADO_PAGO)
                 .nsu("123456").autorizacao("A1B2C3").bandeira("visa").build();
 
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(transacaoTerminalService.validarParaPagamento(7L, 1L, "CREDITO", new BigDecimal("50.00")))
                 .thenReturn(transacao);
         when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
@@ -398,7 +398,7 @@ class PdvServiceTest {
         dto.setVendaId(1L);
         dto.setPagamentos(List.of(pag));
 
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(transacaoTerminalService.validarParaPagamento(any(), any(), any(), any()))
                 .thenThrow(new BusinessException("não está aprovada"));
 
@@ -416,7 +416,7 @@ class PdvServiceTest {
         Venda venda = Venda.builder()
                 .id(1L).status("ABERTA").caixa(caixaAberto).build();
 
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(autorizacaoAdminService.validar(any(), eq("admin"), eq("segredo")))
                 .thenReturn(Usuario.builder().nome("Admin").login("admin").build());
@@ -432,7 +432,7 @@ class PdvServiceTest {
     @DisplayName("cancelarVenda: credencial de administrador inválida não cancela a venda")
     void cancelarVenda_semAutorizacaoValida_naoCancela() {
         Venda venda = Venda.builder().id(1L).status("ABERTA").caixa(caixaAberto).build();
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(autorizacaoAdminService.validar(any(), any(), any()))
                 .thenThrow(new BusinessException("Login ou senha de administrador inválidos."));
 
@@ -449,7 +449,7 @@ class PdvServiceTest {
         Venda venda = Venda.builder()
                 .id(1L).status("FECHADA").build();
 
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
 
         assertThatThrownBy(() -> service.cancelarVenda(1L, new AutorizacaoOperacaoDTO("admin", "segredo", null)))
                 .isInstanceOf(EntityNotFoundException.class)
@@ -504,7 +504,7 @@ class PdvServiceTest {
     void fecharVenda_comandaFisicaVaiParaCaixaQueRecebe() {
         Venda venda = comandaDoBalcao(42L);
         Caixa caixaDoCaixa = Caixa.builder().id(2L).operadorId(20L).status("ABERTO").valorAbertura(BigDecimal.ZERO).build();
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(caixaRepo.findFirstByOperadorIdAndStatus(20L, "ABERTO")).thenReturn(Optional.of(caixaDoCaixa));
         when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -520,7 +520,7 @@ class PdvServiceTest {
     @DisplayName("fecharVenda: comanda sem cartão continua no próprio caixa (fluxo de sempre)")
     void fecharVenda_semCartaoNaoTrocaCaixa() {
         Venda venda = comandaDoBalcao(null);
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(itensRepo.findByVendaId(1L)).thenReturn(List.of());
         when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -528,5 +528,55 @@ class PdvServiceTest {
 
         assertThat(resultado.getCaixa().getId()).isEqualTo(1L);
         verify(caixaRepo, never()).findFirstByOperadorIdAndStatus(any(), any());
+    }
+
+    // ── Total divergente dos itens (dois itens lançados ao mesmo tempo) ─────
+
+    private ItensVenda itemDe(String total) {
+        return ItensVenda.builder().produto(picanha).quantidade(BigDecimal.ONE).totalItem(new BigDecimal(total)).build();
+    }
+
+    @Test
+    @DisplayName("fecharVenda: total gravado menor que a soma dos itens é corrigido e o fechamento recusado")
+    void fecharVenda_totalDivergenteDosItens() {
+        Venda venda = comandaDoBalcao(null); // total gravado 50,00
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of(itemDe("50.00"), itemDe("3.00")));
+        when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThatThrownBy(() -> service.fecharVenda(pagamentoEmDinheiro(10L)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageMatching("(?s).*53[,.]00.*Confira os itens.*");
+        assertThat(venda.getTotal()).isEqualByComparingTo("53.00");
+        assertThat(venda.getStatus()).isEqualTo("ABERTA");
+        verify(pagRepo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("fecharVenda: total da tela diferente do total da venda recusa o fechamento")
+    void fecharVenda_totalDaTelaDiferente() {
+        Venda venda = comandaDoBalcao(null);
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of(itemDe("50.00")));
+        FecharVendaDTO dto = pagamentoEmDinheiro(10L);
+        dto.setTotalConferido(new BigDecimal("47.00"));
+
+        assertThatThrownBy(() -> service.fecharVenda(dto))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageMatching("(?s).*47[,.]00.*50[,.]00.*");
+        verify(pagRepo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("fecharVenda: total da tela igual ao da venda fecha normalmente")
+    void fecharVenda_totalDaTelaIgual() {
+        Venda venda = comandaDoBalcao(null);
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
+        when(itensRepo.findByVendaId(1L)).thenReturn(List.of(itemDe("50.00")));
+        when(vendaRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        FecharVendaDTO dto = pagamentoEmDinheiro(10L);
+        dto.setTotalConferido(new BigDecimal("50.00"));
+
+        assertThat(service.fecharVenda(dto).getStatus()).isEqualTo("FECHADA");
     }
 }

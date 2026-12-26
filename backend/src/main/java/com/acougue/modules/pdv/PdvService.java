@@ -299,6 +299,7 @@ public class PdvService {
     @Transactional
     public Venda fecharVenda(FecharVendaDTO dto) {
         Venda venda = buscarVendaAberta(dto.getVendaId());
+        conferirTotais(venda, dto.getTotalConferido());
         transferirComandaFisicaParaCaixaQueRecebe(venda, dto.getOperadorRecebimentoId());
 
         BigDecimal totalPago = dto.getPagamentos().stream()
@@ -472,7 +473,9 @@ public class PdvService {
      * numa comanda da lista para retomar/continuar aquela venda.
      */
     public Venda buscarComanda(Long vendaId) {
-        return buscarVendaAberta(vendaId);
+        return vendaRepo.findById(vendaId)
+                .filter(v -> "ABERTA".equals(v.getStatus()))
+                .orElseThrow(() -> new EntityNotFoundException("Venda não encontrada ou já encerrada: " + vendaId));
     }
 
     // ── Privados ───────────────────────────────────────────────
@@ -603,8 +606,37 @@ public class PdvService {
         contasRepo.save(conta);
     }
 
+    /**
+     * Antes de fechar: o total gravado tem de bater com a soma dos itens, e com o total que o caixa
+     * viu na tela. Se não bater, corrige o total e recusa o fechamento, para o operador conferir.
+     */
+    private void conferirTotais(Venda venda, BigDecimal totalConferido) {
+        List<ItensVenda> itens = itensRepo.findByVendaId(venda.getId());
+        if (!itens.isEmpty()) {
+            BigDecimal totalAntes = venda.getTotal();
+            recalcularTotais(venda);
+            if (totalAntes == null || totalAntes.compareTo(venda.getTotal()) != 0) {
+                vendaRepo.save(venda);
+                throw new BusinessException(String.format(
+                        "O total da venda estava diferente da soma dos itens e foi corrigido para R$ %.2f. "
+                                + "Confira os itens e finalize de novo.", venda.getTotal()));
+            }
+        }
+        if (totalConferido != null && totalConferido.compareTo(venda.getTotal()) != 0) {
+            throw new BusinessException(String.format(
+                    "O total na tela (R$ %.2f) é diferente do total da venda (R$ %.2f). "
+                            + "Confira os itens e finalize de novo.", totalConferido, venda.getTotal()));
+        }
+    }
+
+    /**
+     * Venda aberta, travada até o fim da transação (SELECT ... FOR UPDATE). Duas alterações na mesma
+     * comanda ao mesmo tempo (ex.: dois itens bipados com a internet lenta) passam a ser feitas uma
+     * depois da outra. Sem a trava, cada uma somava os itens sem ver o item da outra, e o total
+     * gravado por último ficava faltando um item.
+     */
     private Venda buscarVendaAberta(Long id) {
-        return vendaRepo.findById(id)
+        return vendaRepo.buscarParaAtualizar(id)
                 .filter(v -> "ABERTA".equals(v.getStatus()))
                 .orElseThrow(() -> new EntityNotFoundException("Venda não encontrada ou já encerrada: " + id));
     }
