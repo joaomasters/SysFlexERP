@@ -63,7 +63,7 @@ class PdvServiceDescontoItemTest {
     }
 
     private void preparar(Venda venda, ItensVenda item) {
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda));
         when(itensRepo.findById(9L)).thenReturn(Optional.of(item));
         lenient().when(itensRepo.findByVendaId(1L)).thenReturn(List.of(item));
         lenient().when(vendaRepo.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -152,7 +152,7 @@ class PdvServiceDescontoItemTest {
     @Test
     @DisplayName("não aceita desconto em venda já fechada")
     void recusaVendaFechada() {
-        when(vendaRepo.findById(1L)).thenReturn(Optional.of(venda("FECHADA")));
+        when(vendaRepo.buscarParaAtualizar(1L)).thenReturn(Optional.of(venda("FECHADA")));
 
         assertThatThrownBy(() -> service.aplicarDescontoItem(1L, 9L, BigDecimal.ONE))
                 .isInstanceOf(EntityNotFoundException.class);

@@ -1,7 +1,8 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { api, mensagemDeErro } from '@/shared/api/axios'
 import { getUsuarioId } from '@/shared/auth'
 import toast from 'react-hot-toast'
+import { totalConfere } from '../totais'
 import type { Venda, ItemVendaDTO, PagamentoDTO } from '@/types/venda'
 
 /** Credencial de administrador que libera um fiado acima do limite do cliente. */
@@ -30,13 +31,39 @@ export class LimiteExcedidoError extends Error {
   }
 }
 
+/** Lançado por fecharVenda quando o total não bate com os itens: a venda não foi finalizada. */
+export class ValorDivergenteError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ValorDivergenteError'
+  }
+}
+
 export function usePdv() {
-  const [venda, setVenda]         = useState<Venda | null>(null)
+  const [venda, setVendaState]    = useState<Venda | null>(null)
   const [caixaId, setCaixaId]     = useState<number | null>(null)
   const [semCaixa, setSemCaixa]   = useState(false)
   const [comandas, setComandas]   = useState<Venda[]>([])
   const [loading, setLoading]     = useState(false)
-  const [scanLoading, setScan]    = useState(false)
+  const [pendentes, setPendentes] = useState(0)
+
+  // Comanda da tela no instante da leitura: o estado do React só muda no próximo desenho, e dois
+  // produtos bipados seguidos sem comanda aberta abririam duas.
+  const vendaRef = useRef<Venda | null>(null)
+  const setVenda = useCallback((v: Venda | null) => {
+    vendaRef.current = v
+    setVendaState(v)
+  }, [])
+
+  // Alterações da comanda vão ao servidor uma por vez, na ordem em que o operador fez. Com a internet
+  // lenta elas se cruzavam, e a resposta mais antiga podia chegar por último e ficar na tela.
+  const filaRef = useRef<Promise<unknown>>(Promise.resolve())
+  const enfileirar = useCallback(<T,>(tarefa: () => Promise<T>): Promise<T> => {
+    setPendentes(n => n + 1)
+    const resultado = filaRef.current.then(tarefa).finally(() => setPendentes(n => n - 1))
+    filaRef.current = resultado.catch(() => undefined)
+    return resultado
+  }, [])
 
   const operadorId = getUsuarioId()
 
@@ -65,12 +92,28 @@ export function usePdv() {
   const selecionarComanda = useCallback(async (vendaId: number) => {
     const { data } = await api.get<Venda>(`/pdv/vendas/${vendaId}`)
     setVenda(data)
-  }, [])
+  }, [setVenda])
 
   // Atualiza uma comanda específica na lista local, sem precisar recarregar tudo da API
   const atualizarComandaLocal = useCallback((vendaAtualizada: Venda) => {
     setComandas(prev => prev.map(c => c.id === vendaAtualizada.id ? vendaAtualizada : c))
   }, [])
+
+  // Resposta do servidor: atualiza a aba e, se a comanda ainda for a da tela, a tela também
+  const aplicarAtualizacao = useCallback((vendaAtualizada: Venda) => {
+    if (vendaRef.current?.id === vendaAtualizada.id) setVenda(vendaAtualizada)
+    atualizarComandaLocal(vendaAtualizada)
+  }, [setVenda, atualizarComandaLocal])
+
+  // Sem resposta (internet caiu ou demorou), a alteração pode ter sido gravada: mostra o que está no servidor
+  const recarregarComanda = useCallback(async (vendaId: number) => {
+    try {
+      const { data } = await api.get<Venda>(`/pdv/vendas/${vendaId}`, { silent: true } as any)
+      aplicarAtualizacao(data)
+    } catch {
+      // continua sem conexão: o fechamento confere os valores no servidor de qualquer forma
+    }
+  }, [aplicarAtualizacao])
 
   const iniciarVenda = useCallback(async (clienteId?: number): Promise<Venda> => {
     if (!caixaId) throw new Error('Nenhum caixa aberto.')
@@ -80,61 +123,40 @@ export function usePdv() {
       clienteId:  clienteId ?? null,
     })
     setVenda(data)
-    carregarComandas()
+    // Direto na lista: recarregar aqui podia trazer o total de antes do primeiro item
+    setComandas(prev => [...prev.filter(c => c.id !== data.id), data])
     return data
-  }, [caixaId, operadorId, carregarComandas])
+  }, [caixaId, operadorId, setVenda])
 
-  const adicionarItem = useCallback(async (barcode: string) => {
-    setScan(true)
-    try {
-      // 1. Decodificar barcode
-      const { data: itemDto } = await api.get<ItemVendaDTO>(`/pdv/barcode/${barcode}`)
-
-      // 2. Garantir que há uma venda aberta
-      let vendaAtual = venda
-      if (!vendaAtual) {
-        vendaAtual = await iniciarVenda()
+  /** Lança um item na comanda que estava na tela na hora da leitura, abrindo uma se não havia. */
+  const lancarItem = useCallback((obterItem: () => Promise<{ nome: string; dto: object }>) => {
+    const comandaDaLeitura = vendaRef.current
+    return enfileirar(async () => {
+      let alvo = comandaDaLeitura
+      try {
+        const { nome, dto } = await obterItem()
+        alvo = alvo ?? vendaRef.current ?? await iniciarVenda()
+        const { data } = await api.post<Venda>(`/pdv/vendas/${alvo.id}/itens`, dto)
+        aplicarAtualizacao(data)
+        toast.success(`${nome} adicionado`, { duration: 1500 })
+      } catch (e: any) {
+        // o aviso já foi mostrado pelo interceptor do axios
+        if (alvo && !e?.response) await recarregarComanda(alvo.id)
       }
+    })
+  }, [enfileirar, iniciarVenda, aplicarAtualizacao, recarregarComanda])
 
-      // 3. Adicionar item
-      const { data: vendaAtualizada } = await api.post<Venda>(
-        `/pdv/vendas/${vendaAtual.id}/itens`,
-        itemDto
-      )
-      setVenda(vendaAtualizada)
-      atualizarComandaLocal(vendaAtualizada)
-      toast.success(`${itemDto.nomeProduto} adicionado`, { duration: 1500 })
-    } catch {
-      // erro já tratado pelo interceptor do axios
-    } finally {
-      setScan(false)
-    }
-  }, [venda, iniciarVenda, atualizarComandaLocal])
+  const adicionarItem = useCallback((barcode: string) => lancarItem(async () => {
+    const { data } = await api.get<ItemVendaDTO>(`/pdv/barcode/${barcode}`)
+    return { nome: data.nomeProduto, dto: data }
+  }), [lancarItem])
 
   /**
    * Produto escolhido na busca (sem código de barras): abre a comanda se
    * preciso, como o leitor faz. O servidor calcula o total pelo preço atual.
    */
-  const adicionarProduto = useCallback(async (produtoId: number, nome: string, quantidade: number) => {
-    setScan(true)
-    try {
-      let vendaAtual = venda
-      if (!vendaAtual) {
-        vendaAtual = await iniciarVenda()
-      }
-      const { data: vendaAtualizada } = await api.post<Venda>(
-        `/pdv/vendas/${vendaAtual.id}/itens`,
-        { produtoId, quantidade, tipoEntrada: 'MANUAL' }
-      )
-      setVenda(vendaAtualizada)
-      atualizarComandaLocal(vendaAtualizada)
-      toast.success(`${nome} adicionado`, { duration: 1500 })
-    } catch {
-      // erro já tratado pelo interceptor do axios
-    } finally {
-      setScan(false)
-    }
-  }, [venda, iniciarVenda, atualizarComandaLocal])
+  const adicionarProduto = useCallback((produtoId: number, nome: string, quantidade: number) =>
+    lancarItem(async () => ({ nome, dto: { produtoId, quantidade, tipoEntrada: 'MANUAL' } })), [lancarItem])
 
   const adicionarItemManual = useCallback(async (dto: ItemVendaDTO) => {
     if (!venda) {
@@ -143,45 +165,41 @@ export function usePdv() {
     }
     setLoading(true)
     try {
-      const { data } = await api.post<Venda>(`/pdv/vendas/${venda.id}/itens`, dto)
-      setVenda(data)
-      atualizarComandaLocal(data)
+      const { data } = await enfileirar(() => api.post<Venda>(`/pdv/vendas/${venda.id}/itens`, dto))
+      aplicarAtualizacao(data)
     } finally {
       setLoading(false)
     }
-  }, [venda, atualizarComandaLocal])
+  }, [venda, enfileirar, aplicarAtualizacao])
 
   const removerItem = useCallback(async (itemId: number, autorizacao: AutorizacaoOperacao) => {
     if (!venda) return
-    const { data } = await api.post<Venda>(`/pdv/vendas/${venda.id}/itens/${itemId}/remover`, autorizacao)
-    setVenda(data)
-    atualizarComandaLocal(data)
-  }, [venda, atualizarComandaLocal])
+    const { data } = await enfileirar(() => api.post<Venda>(`/pdv/vendas/${venda.id}/itens/${itemId}/remover`, autorizacao))
+    aplicarAtualizacao(data)
+  }, [venda, enfileirar, aplicarAtualizacao])
 
   const alterarQuantidadeItem = useCallback(async (itemId: number, quantidade: number) => {
     if (!venda) return
-    const { data } = await api.put<Venda>(`/pdv/vendas/${venda.id}/itens/${itemId}/quantidade`, { quantidade })
-    setVenda(data)
-    atualizarComandaLocal(data)
-  }, [venda, atualizarComandaLocal])
+    const { data } = await enfileirar(() => api.put<Venda>(`/pdv/vendas/${venda.id}/itens/${itemId}/quantidade`, { quantidade }))
+    aplicarAtualizacao(data)
+  }, [venda, enfileirar, aplicarAtualizacao])
 
   const aplicarDescontoItem = useCallback(async (itemId: number, valor: number) => {
     if (!venda) return
-    const { data } = await api.put<Venda>(`/pdv/vendas/${venda.id}/itens/${itemId}/desconto`, { valor })
-    setVenda(data)
-    atualizarComandaLocal(data)
-  }, [venda, atualizarComandaLocal])
+    const { data } = await enfileirar(() => api.put<Venda>(`/pdv/vendas/${venda.id}/itens/${itemId}/desconto`, { valor }))
+    aplicarAtualizacao(data)
+  }, [venda, enfileirar, aplicarAtualizacao])
 
   const fecharVenda = useCallback(async (pagamentos: PagamentoDTO[], autorizacaoLimite?: AutorizacaoLimite) => {
     if (!venda) return
     setLoading(true)
     try {
       // silent: o toast global não deve aparecer no "limite excedido" — isso abre o pedido de autorização
-      const { data: vendaFechada } = await api.post<Venda>(
+      const { data: vendaFechada } = await enfileirar(() => api.post<Venda>(
         `/pdv/vendas/fechar`,
-        { vendaId: venda.id, pagamentos, ...(autorizacaoLimite ? { autorizacaoLimite } : {}) },
+        { vendaId: venda.id, pagamentos, totalConferido: venda.total, ...(autorizacaoLimite ? { autorizacaoLimite } : {}) },
         { silent: true } as any
-      )
+      ))
       toast.success('Venda finalizada!')
       setVenda(null)
       carregarComandas()
@@ -191,20 +209,43 @@ export function usePdv() {
       if (e?.response?.status === 409 && data?.codigo === 'LIMITE_CREDITO_EXCEDIDO') {
         throw new LimiteExcedidoError(data as LimiteExcedidoInfo, String(data.message ?? 'Limite de crédito excedido.'))
       }
+      if (e?.response?.status === 409 && data?.codigo === 'VALOR_DIVERGENTE') {
+        // O pagamento já lançado continua na janela; o total é atualizado e o operador acerta a diferença
+        toast.error(mensagemDeErro(e), { duration: 10_000 })
+        await recarregarComanda(venda.id)
+        throw new ValorDivergenteError(mensagemDeErro(e))
+      }
       toast.error(mensagemDeErro(e))
       throw e
     } finally {
       setLoading(false)
     }
-  }, [venda, carregarComandas])
+  }, [venda, setVenda, enfileirar, carregarComandas, recarregarComanda])
+
+  /**
+   * Antes de abrir o pagamento: o total da tela tem de ser a soma dos itens. Se não for, o servidor
+   * refaz a conta e devolve false, para o operador conferir o valor novo antes de cobrar.
+   */
+  const conferirTotal = useCallback(async (): Promise<boolean> => {
+    if (!venda) return false
+    if (totalConfere(venda)) return true
+    toast.error('O total não bate com a soma dos itens. O pagamento foi bloqueado e o valor está sendo recalculado.', { duration: 8000 })
+    try {
+      const { data } = await enfileirar(() => api.post<Venda>(`/pdv/vendas/${venda.id}/conferir-total`))
+      aplicarAtualizacao(data)
+    } catch {
+      // erro já mostrado pelo interceptor do axios; o pagamento continua bloqueado
+    }
+    return false
+  }, [venda, enfileirar, aplicarAtualizacao])
 
   const cancelarVenda = useCallback(async (autorizacao: AutorizacaoOperacao) => {
     if (!venda) return
-    await api.post(`/pdv/vendas/${venda.id}/cancelar`, autorizacao)
+    await enfileirar(() => api.post(`/pdv/vendas/${venda.id}/cancelar`, autorizacao))
     toast('Venda cancelada', { icon: '⚠️' })
     setVenda(null)
     carregarComandas()
-  }, [venda, carregarComandas])
+  }, [venda, setVenda, enfileirar, carregarComandas])
 
   /**
    * Prende o cartão de comanda física (código lido, ex.: CMD000042) à comanda aberta na tela.
@@ -212,25 +253,23 @@ export function usePdv() {
    */
   const vincularComandaFisica = useCallback(async (codigo: string) => {
     if (!venda) return
-    const { data } = await api.post<Venda>(`/pdv/vendas/${venda.id}/comanda-fisica`, { codigo })
-    setVenda(data)
-    atualizarComandaLocal(data)
+    const { data } = await enfileirar(() => api.post<Venda>(`/pdv/vendas/${venda.id}/comanda-fisica`, { codigo }))
+    aplicarAtualizacao(data)
     return data
-  }, [venda, atualizarComandaLocal])
+  }, [venda, enfileirar, aplicarAtualizacao])
 
   /** Solta o cartão da comanda aberta (ex.: bipou o cartão errado). A comanda continua aberta. */
   const desvincularComandaFisica = useCallback(async () => {
     if (!venda) return
-    const { data } = await api.post<Venda>(`/pdv/vendas/${venda.id}/comanda-fisica/desvincular`)
-    setVenda(data)
-    atualizarComandaLocal(data)
-  }, [venda, atualizarComandaLocal])
+    const { data } = await enfileirar(() => api.post<Venda>(`/pdv/vendas/${venda.id}/comanda-fisica/desvincular`))
+    aplicarAtualizacao(data)
+  }, [venda, enfileirar, aplicarAtualizacao])
 
   /** Sai da comanda aberta e volta à tela inicial do PDV. A comanda continua em aberto, nas abas. */
   const sairDaComanda = useCallback(() => {
     setVenda(null)
     carregarComandas()
-  }, [carregarComandas])
+  }, [setVenda, carregarComandas])
 
   const abrirCaixa = useCallback(async (valorAbertura: number, cedulas?: CedulasApi) => {
     if (!operadorId) throw new Error('Usuário não identificado.')
@@ -245,7 +284,7 @@ export function usePdv() {
     setVenda(null)
     setComandas([])
     verificarCaixa()
-  }, [caixaId, verificarCaixa])
+  }, [caixaId, setVenda, verificarCaixa])
 
   return {
     venda,
@@ -254,7 +293,7 @@ export function usePdv() {
     semCaixa,
     operadorId,
     loading,
-    scanLoading,
+    scanLoading: pendentes > 0,
     totalVenda: venda?.total ?? 0,
     adicionarItem,
     adicionarItemManual,
@@ -263,6 +302,7 @@ export function usePdv() {
     aplicarDescontoItem,
     alterarQuantidadeItem,
     fecharVenda,
+    conferirTotal,
     cancelarVenda,
     sairDaComanda,
     iniciarVenda,

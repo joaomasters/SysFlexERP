@@ -6,7 +6,7 @@ import { usePermissao } from '@/shared/hooks/usePermissao'
 import { useFuncionalidade } from '@/shared/hooks/useFuncionalidade'
 import { getNomeUsuario } from '@/shared/auth'
 import { api, mensagemDeErro } from '@/shared/api/axios'
-import { usePdv, LimiteExcedidoError } from './hooks/usePdv'
+import { usePdv, LimiteExcedidoError, ValorDivergenteError } from './hooks/usePdv'
 import type { LimiteExcedidoInfo } from './hooks/usePdv'
 import AutorizacaoLimiteModal from './components/AutorizacaoLimiteModal'
 import AutorizacaoAdminModal from './components/AutorizacaoAdminModal'
@@ -82,7 +82,7 @@ interface FechamentoResumo {
 export default function PDVPage() {
   const {
     venda, comandas, loading, scanLoading, totalVenda, caixaId, semCaixa,
-    adicionarItem, adicionarProduto, removerItem, aplicarDescontoItem, alterarQuantidadeItem, fecharVenda, cancelarVenda, sairDaComanda,
+    adicionarItem, adicionarProduto, removerItem, aplicarDescontoItem, alterarQuantidadeItem, fecharVenda, conferirTotal, cancelarVenda, sairDaComanda,
     iniciarVenda, selecionarComanda, abrirCaixa, fecharCaixa,
     vincularComandaFisica, desvincularComandaFisica,
   } = usePdv()
@@ -262,6 +262,16 @@ export default function PDVPage() {
     }
   }
 
+  /** FINALIZAR / F10: só abre o pagamento com tudo gravado e o total igual à soma dos itens. */
+  async function abrirPagamento() {
+    if (!venda?.itens?.length || loading) return
+    if (scanLoading) {
+      toast('Aguarde: ainda há item sendo lançado.', { icon: '⏳' })
+      return
+    }
+    if (await conferirTotal()) setShowPagto(true)
+  }
+
   /** Botões do pagamento: impressora (F10) fecha não fiscal; NFC-e (F11) pergunta o CPF antes de fechar. */
   function confirmarPagamento(pagamentos: PagamentoDTO[], modalidade: ModalidadeVenda) {
     if (modalidade === 'FISCAL') {
@@ -426,7 +436,7 @@ export default function PDVPage() {
     if (janelaAberta) return
     if (e.key === 'F3' && comandaFisicaLigada) { e.preventDefault(); setLendoCartao('LOCALIZAR') }
     if (e.key === 'F4') { e.preventDefault(); sairRef.current() }
-    if (e.key === 'F10') { e.preventDefault(); if (venda?.itens?.length) setShowPagto(true) }
+    if (e.key === 'F10') { e.preventDefault(); abrirPagamento() }
     if (e.key === 'F2') { e.preventDefault(); buscaRef.current?.focus() }
     if (e.key === 'F9') {
       e.preventDefault()
@@ -756,8 +766,8 @@ export default function PDVPage() {
 
           {/* Botões */}
           <button
-            onClick={() => setShowPagto(true)}
-            disabled={!venda?.itens?.length || loading}
+            onClick={abrirPagamento}
+            disabled={!venda?.itens?.length || loading || scanLoading}
             className="py-5 rounded-2xl text-xl font-bold
                        bg-success-600 hover:bg-success-500 active:scale-95
                        disabled:bg-gray-200 disabled:text-gray-500 disabled:cursor-not-allowed
@@ -1000,7 +1010,9 @@ export default function PDVPage() {
             try {
               await finalizarVenda(limitePendente.pagamentos, limitePendente.escolha, { login, senha })
               setLimitePendente(null)
-            } catch {
+            } catch (e) {
+              // Total corrigido: volta ao pagamento, que já mostra a diferença
+              if (e instanceof ValorDivergenteError) setLimitePendente(null)
               /* credencial inválida/bloqueio: o aviso já foi mostrado; o modal fica aberto para tentar de novo */
             } finally {
               setAutorizando(false)
