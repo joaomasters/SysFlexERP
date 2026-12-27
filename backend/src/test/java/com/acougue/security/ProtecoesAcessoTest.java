@@ -128,6 +128,22 @@ class ProtecoesAcessoTest {
         }
 
         @Test
+        @DisplayName("banco sem responder não desloga: sinaliza indisponível e não guarda no cache")
+        void bancoIndisponivel() {
+            JdbcTemplate jdbc = mock(JdbcTemplate.class);
+            when(jdbc.queryForList(contains("public.tenants"), anyString()))
+                    .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("pool esgotado"))
+                    .thenReturn(empresa(true, 0));
+            when(jdbc.queryForList(anyString(), eq(Boolean.class), any())).thenReturn(List.of(true));
+            ValidadorSessao v = new ValidadorSessao(jdbc);
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> v.sessaoAtiva(usuario("tenant_a")))
+                    .isInstanceOf(ValidadorSessao.SessaoIndisponivelException.class);
+            // O banco voltou: a próxima requisição confere de novo e a sessão continua valendo
+            assertThat(v.sessaoAtiva(usuario("tenant_a"))).isTrue();
+        }
+
+        @Test
         @DisplayName("limpar o cache de uma empresa faz reler a versão só dela")
         void limparEmpresa() {
             JdbcTemplate jdbc = mock(JdbcTemplate.class);
