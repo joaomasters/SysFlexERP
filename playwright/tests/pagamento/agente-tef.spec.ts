@@ -1,121 +1,132 @@
 import { test, expect } from '../../fixtures'
-import { faker } from '@faker-js/faker'
-import type { APIRequestContext, Page } from '@playwright/test'
+import { sufixo } from '../../support/dados/texto'
+import { ambiente } from '../../support/ambiente'
+import type { MaquininhasApi } from '../../api/maquininhas/MaquininhasApi'
+import type { PdvPage } from '../../pages/pdv/PdvPage'
 
 // Precisa do SysFlex Agente TEF em modo SIMULADO rodando neste computador (agente-tef/, ver docs/MAQUININHAS.md),
 // com a origem do frontend de teste liberada em "origens". Ex.: E2E_AGENTE_TEF=http://127.0.0.1:17581
 // O backend precisa estar com a funcionalidade ligada: FUNCIONALIDADE_TEF_SITEF=true (funcionalidades.yml).
-const agente = process.env.E2E_AGENTE_TEF
-const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}` }
+const agente = ambiente.agenteTef
 
-async function criarPinpad(request: APIRequestContext) {
-    const nome = `Pinpad Sicredi ${faker.string.alphanumeric(5)}`
-    const resp = await request.post('/api/maquininhas/terminais', {
-        headers,
-        data: { nome, provedor: 'SICREDI', modoIntegracao: 'AGENTE_LOCAL', agenteUrl: agente,
-            aceitaDebito: true, aceitaCredito: true, maxParcelas: 6, ativo: true },
+// O simulador do SiTef responde em alguns segundos, com mensagens no pinpad pelo caminho
+const RESPOSTA_DO_PINPAD = { timeout: 20_000 }
+
+async function criarPinpad(maquininhasApi: MaquininhasApi) {
+    const { nome } = await maquininhasApi.criarTerminal({
+        nome: `Pinpad Sicredi ${sufixo()}`, provedor: 'SICREDI', modoIntegracao: 'AGENTE_LOCAL', agenteUrl: agente,
     })
-    expect(resp.ok()).toBeTruthy()
     return nome
 }
 
-/** Comanda aberta com um item no caixa do usuário de teste. */
-async function abrirVenda(request: APIRequestContext) {
-    const usuarioId = JSON.parse(Buffer.from(process.env.E2E_TOKEN!.split('.')[1], 'base64url').toString()).usuarioId
-    let caixa = await request.get(`/api/pdv/caixa/aberto?operadorId=${usuarioId}`, { headers })
-    if (!caixa.ok()) caixa = await request.post('/api/pdv/caixa/abrir?valorAbertura=100', { headers })
-    const produtos = await (await request.get('/api/estoque/produtos', { headers })).json()
-    const produto = produtos.find((p: { nome: string }) => p.nome.toUpperCase() === 'PICANHA')
-    const venda = await (await request.post('/api/pdv/vendas/abrir', { headers, data: { caixaId: (await caixa.json()).id } })).json()
-    await request.post(`/api/pdv/vendas/${venda.id}/itens`, {
-        headers, data: { produtoId: produto.id, quantidade: 1, tipoEntrada: 'MANUAL' },
+/** Abre o pagamento da comanda no cartão, com o pinpad escolhido e o valor digitado. */
+async function prepararCobranca(pdvPage: PdvPage, vendaId: number, pinpad: string, forma: 'Débito' | 'Crédito', centavos: string) {
+    await test.step('Escolher o cartão, o pinpad e o valor', async () => {
+        await pdvPage.abrirComanda(vendaId)
+        await expect(pdvPage.btnFinalizar).toBeEnabled()
+        await pdvPage.btnFinalizar.click()
+        await pdvPage.pagamento.forma(forma).click()
+        await pdvPage.pagamento.escolherMaquininha(pinpad, 'Sicredi')
+        await pdvPage.pagamento.valor.fill(centavos)
     })
-    return venda.id as number
-}
-
-/** Abre o pagamento da comanda no método pedido, com o pinpad escolhido e o valor digitado. */
-async function pagarNoPinpad(page: Page, vendaId: number, nomePinpad: string, tecla: 'F2' | 'F3', centavos: string) {
-    await page.goto('/pdv')
-    await page.getByRole('button', { name: new RegExp(`Comanda #${vendaId}\\b`) }).click()
-    await expect(page.getByRole('button', { name: /FINALIZAR/ })).toBeEnabled()
-    await page.keyboard.press('F10')
-    await page.keyboard.press(tecla)
-    const painel = page.locator('div.space-y-3').filter({ has: page.getByRole('button', { name: /Venda manual/ }) }).last()
-    await painel.locator('select').first().selectOption({ label: `${nomePinpad} · Sicredi` })
-    await painel.getByPlaceholder('0,00').fill(centavos)
-    return painel
 }
 
 test.describe('Pinpad SiTef pelo SysFlex Agente TEF', () => {
     test.skip(!agente, 'Defina E2E_AGENTE_TEF com o endereço do agente TEF em modo SIMULADO')
-    // Um pinpad atende uma cobrança por vez
-    test.describe.configure({ mode: 'serial' })
+    // Um de cada vez: o pinpad atende uma cobrança por vez. Nenhum depende do anterior
+    test.describe.configure({ mode: 'default' })
 
-    test('Deve cobrar crédito parcelado no pinpad, registrar e confirmar no SiTef', async ({ page, request }) => {
-        const nome = await criarPinpad(request)
-        const painel = await pagarNoPinpad(page, await abrirVenda(request), nome, 'F3', '1500')
-        await painel.locator('select').nth(1).selectOption('2')
+    test('Deve cobrar crédito parcelado no pinpad, registrar e confirmar no SiTef', async ({ pdvPage, pdvPage: { pagamento }, pdvApi, maquininhasApi, transacoesApi, simuladoresApi, evidencia }) => {
+        const pinpad = await criarPinpad(maquininhasApi)
+        const { vendaId } = await pdvApi.abrirVendaComItem()
+        await prepararCobranca(pdvPage, vendaId, pinpad, 'Crédito', '1500')
+        await pagamento.parcelas.selectOption('2')
 
-        const criada = page.waitForResponse(r => r.url().endsWith('/api/pagamento/transacoes') && r.request().method() === 'POST')
-        await painel.getByRole('button', { name: /Enviar para maquininha/ }).click()
-        const transacaoId = (await (await criada).json()).id
+        const transacaoId = await test.step('Cobrar no pinpad', async () => {
+            const id = await pagamento.enviarParaMaquininha()
+            await expect(pagamento.mensagemDoPinpad).toBeVisible()
+            await expect(pagamento.cartaoAprovado('15,00', 'MASTERCARD · NSU \\d+')).toBeVisible(RESPOSTA_DO_PINPAD)
+            await expect(pagamento.cartaoAprovado('15,00', 'MASTERCARD')).toContainText('aprovado em 2x')
+            await expect(pagamento.btnImprimirComprovante).toBeVisible()
+            await evidencia('01 - Crédito aprovado')
+            return id
+        })
 
-        // Mensagens do SiTef aparecem no painel enquanto o cliente usa o pinpad
-        await expect(page.getByTestId('interacao-tef')).toBeVisible()
-        await expect(page.getByText(/R\$\s*15,00 aprovado em 2x · MASTERCARD · NSU \d+/)).toBeVisible({ timeout: 20_000 })
-        await expect(page.getByRole('button', { name: 'Imprimir comprovante' })).toBeVisible()
-
-        // Registrada no SysFlex com os dados do SiTef e confirmada no agente
-        const t = await (await request.get(`/api/pagamento/transacoes/${transacaoId}`, { headers })).json()
-        expect(t).toMatchObject({ status: 'APROVADA', bandeira: 'MASTERCARD', parcelas: 2 })
-        const noAgente = await (await request.get(`${agente}/transacoes/SYSFLEX-TT-${transacaoId}`)).json()
-        expect(noAgente).toMatchObject({ estado: 'APROVADA', confirmacao: 'CONFIRMADA' })
-        expect(noAgente.resultado.nsu).toBe(t.nsu)
+        await test.step('Registrada no SysFlex com os dados do SiTef e confirmada no agente', async () => {
+            const transacao = await transacoesApi.buscar(transacaoId)
+            expect(transacao).toMatchObject({ status: 'APROVADA', bandeira: 'MASTERCARD', parcelas: 2 })
+            const noAgente = await simuladoresApi.transacaoNoAgenteTef(agente!, transacaoId)
+            expect(noAgente).toMatchObject({ estado: 'APROVADA', confirmacao: 'CONFIRMADA' })
+            expect(noAgente.resultado.nsu).toBe(transacao.nsu)
+        })
     })
 
-    test('Deve levar a pergunta do SiTef ao caixa e seguir com a resposta', async ({ page, request }) => {
-        const nome = await criarPinpad(request)
+    test('Deve levar a pergunta do SiTef ao caixa e seguir com a resposta', async ({ page, pdvPage, pdvPage: { pagamento }, pdvApi, maquininhasApi, evidencia }) => {
+        const pinpad = await criarPinpad(maquininhasApi)
+        const { vendaId } = await pdvApi.abrirVendaComItem()
         // No simulador, valor final ,07 faz o SiTef perguntar se confirma (cartão do exterior)
-        const painel = await pagarNoPinpad(page, await abrirVenda(request), nome, 'F2', '1007')
-        await painel.getByRole('button', { name: /Enviar para maquininha/ }).click()
+        await prepararCobranca(pdvPage, vendaId, pinpad, 'Débito', '1007')
 
-        await expect(page.getByText('Cartao emitido no exterior. Confirma a transacao?')).toBeVisible({ timeout: 15_000 })
-        await page.keyboard.press('s')
-        await expect(page.getByText(/R\$\s*10,07 aprovado · VISA ELECTRON/)).toBeVisible({ timeout: 20_000 })
+        await test.step('A pergunta aparece na tela do caixa', async () => {
+            await pagamento.enviarParaMaquininha()
+            await expect(pagamento.aviso('Cartao emitido no exterior. Confirma a transacao?')).toBeVisible(RESPOSTA_DO_PINPAD)
+            await evidencia('01 - Pergunta do SiTef')
+        })
+
+        await test.step('Responder "s" aprova', async () => {
+            await page.keyboard.press('s')
+            await expect(pagamento.cartaoAprovado('10,07', 'VISA ELECTRON')).toBeVisible(RESPOSTA_DO_PINPAD)
+            await evidencia('02 - Débito aprovado')
+        })
     })
 
-    test('Deve mostrar a recusa do autorizador e permitir tentar de novo', async ({ page, request }) => {
-        const nome = await criarPinpad(request)
+    test('Deve mostrar a recusa do autorizador e permitir tentar de novo', async ({ pdvPage, pdvPage: { pagamento }, pdvApi, maquininhasApi, evidencia }) => {
+        const pinpad = await criarPinpad(maquininhasApi)
+        const { vendaId } = await pdvApi.abrirVendaComItem()
         // No simulador, valor final ,05 é negado por saldo insuficiente
-        const painel = await pagarNoPinpad(page, await abrirVenda(request), nome, 'F2', '1005')
-        await painel.getByRole('button', { name: /Enviar para maquininha/ }).click()
+        await prepararCobranca(pdvPage, vendaId, pinpad, 'Débito', '1005')
 
-        await expect(page.getByText('Não aprovado')).toBeVisible({ timeout: 20_000 })
-        await expect(page.getByText(/saldo insuficiente/)).toBeVisible()
-        await expect(page.getByRole('button', { name: /Tentar novamente/ })).toBeVisible()
+        await pagamento.enviarParaMaquininha()
+        await expect(pagamento.naoAprovado).toBeVisible(RESPOSTA_DO_PINPAD)
+        await expect(pagamento.aviso(/saldo insuficiente/)).toBeVisible()
+        await expect(pagamento.btnTentarNovamente).toBeVisible()
+        await evidencia('01 - Saldo insuficiente')
     })
 
-    test('Deve cancelar no pinpad pela pergunta em aberto', async ({ page, request }) => {
-        const nome = await criarPinpad(request)
-        const painel = await pagarNoPinpad(page, await abrirVenda(request), nome, 'F2', '1007')
-        await painel.getByRole('button', { name: /Enviar para maquininha/ }).click()
-        await expect(page.getByText('Cartao emitido no exterior. Confirma a transacao?')).toBeVisible({ timeout: 15_000 })
+    test('Deve cancelar no pinpad pela pergunta em aberto', async ({ pdvPage, pdvPage: { pagamento }, pdvApi, maquininhasApi, evidencia }) => {
+        const pinpad = await criarPinpad(maquininhasApi)
+        const { vendaId } = await pdvApi.abrirVendaComItem()
+        await prepararCobranca(pdvPage, vendaId, pinpad, 'Débito', '1007')
 
-        await page.getByRole('button', { name: 'Cancelar operação no pinpad' }).click()
-        await expect(page.getByText('Não aprovado')).toBeVisible({ timeout: 15_000 })
-        await expect(page.getByText(/Operação cancelada/)).toBeVisible()
+        await test.step('Parar na pergunta do SiTef', async () => {
+            await pagamento.enviarParaMaquininha()
+            await expect(pagamento.aviso('Cartao emitido no exterior. Confirma a transacao?')).toBeVisible(RESPOSTA_DO_PINPAD)
+        })
+
+        await test.step('Cancelar a operação', async () => {
+            await pagamento.btnCancelarNoPinpad.click()
+            await expect(pagamento.naoAprovado).toBeVisible(RESPOSTA_DO_PINPAD)
+            await expect(pagamento.aviso(/Operação cancelada/)).toBeVisible()
+            await evidencia('01 - Operação cancelada')
+        })
     })
 
-    test('Deve abrir o menu administrativo do SiTef na tela de maquininhas', async ({ page, request }) => {
-        const nome = await criarPinpad(request)
-        await page.goto('/acesso/maquininhas')
-        await page.getByRole('row').filter({ hasText: nome }).getByTitle(/Funções TEF/).click()
+    test('Deve abrir o menu administrativo do SiTef na tela de maquininhas', async ({ maquininhasPage, maquininhasPage: { funcoesTef }, maquininhasApi, evidencia }) => {
+        const pinpad = await criarPinpad(maquininhasApi)
 
-        await expect(page.getByText('Agente conectado')).toBeVisible()
-        await expect(page.getByText('Simulado (não cobra)')).toBeVisible()
-        await page.getByRole('button', { name: 'Abrir menu administrativo' }).click()
-        await page.getByRole('button', { name: /Reimpressao do ultimo comprovante/ }).click()
-        await expect(page.getByText('Operação concluída no SiTef')).toBeVisible({ timeout: 15_000 })
-        await expect(page.getByRole('button', { name: 'Imprimir comprovante' })).toBeVisible()
+        await test.step('Conectar no agente deste computador', async () => {
+            await maquininhasPage.abrir()
+            await maquininhasPage.abrirFuncoesTef(pinpad)
+            await expect(funcoesTef.agenteConectado).toBeVisible()
+            await expect(funcoesTef.modoSimulado).toBeVisible()
+        })
+
+        await test.step('Reimprimir o último comprovante', async () => {
+            await funcoesTef.btnAbrirMenu.click()
+            await funcoesTef.escolher(/Reimpressao do ultimo comprovante/)
+            await expect(funcoesTef.operacaoConcluida).toBeVisible(RESPOSTA_DO_PINPAD)
+            await expect(funcoesTef.btnImprimirComprovante).toBeVisible()
+            await evidencia('01 - Reimpressão concluída')
+        })
     })
 })

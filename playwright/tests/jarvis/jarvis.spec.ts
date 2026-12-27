@@ -1,13 +1,15 @@
 import { test, expect } from '../../fixtures'
-import { faker } from '@faker-js/faker'
-import { createHmac } from 'node:crypto'
-import type { APIRequestContext, Page } from '@playwright/test'
-import { FISCAL_PRODUTO } from '../../support/produtoFiscal'
+import { EmpresasApi } from '../../api/admin/tenants/EmpresasApi'
+import { ProdutosApi } from '../../api/estoque/produtos/ProdutosApi'
+import { JarvisApi } from '../../api/jarvis/JarvisApi'
+import type { LoginPage } from '../../pages/auth/LoginPage'
+import { ambiente } from '../../support/ambiente'
+import { tokenDaVisualizacaoJarvis } from '../../support/navegador/navegador'
+import { MonitorDeRede } from '../../support/navegador/rede'
+import { sufixo } from '../../support/dados/texto'
+import { codigoTotp } from '../../support/dados/totp'
 
-const login = process.env.E2E_JARVIS_LOGIN ?? ''
-const senha = process.env.E2E_JARVIS_SENHA ?? ''
-const segredo = process.env.E2E_JARVIS_TOTP ?? ''
-const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}` }
+const jarvis = ambiente.jarvis
 
 const TELAS = [
     '/inicio', '/pdv', '/pdv/sangria', '/estoque/produtos', '/estoque/fornecedores', '/estoque/desossa',
@@ -17,101 +19,93 @@ const TELAS = [
     '/acesso/usuarios', '/acesso/auditoria', '/acesso/perfis', '/acesso/maquininhas', '/acesso/comprovante',
 ]
 
-function codigoTotp() {
-    const alfabeto = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
-    const bits = [...segredo].map(c => alfabeto.indexOf(c).toString(2).padStart(5, '0')).join('')
-    const chave = Buffer.from((bits.match(/.{8}/g) ?? []).map(b => parseInt(b, 2)))
-    const passo = Buffer.alloc(8)
-    passo.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)))
-    const hash = createHmac('sha1', chave).update(passo).digest()
-    return String((hash.readUInt32BE(hash[hash.length - 1] & 0x0f) & 0x7fffffff) % 1_000_000).padStart(6, '0')
-}
-
-async function entrarNoJarvis(page: Page, senhaUsada = senha) {
-    await page.goto('/login')
-    await page.getByPlaceholder('Ex: 001').fill('000')
-    await page.getByPlaceholder('Digite seu usuário').fill(login)
-    await page.getByPlaceholder('••••••').fill(senhaUsada)
-    await page.getByPlaceholder('6 dígitos').fill(codigoTotp())
-    await page.getByRole('button', { name: 'Entrar' }).click()
-}
-
-async function criarProduto(request: APIRequestContext, nome: string) {
-    return request.post('/api/estoque/produtos', {
-        headers,
-        data: { ...FISCAL_PRODUTO, nome, unidadeMedida: 'UN', tipoProduto: 'BEBIDA', precoVenda: 10, estoqueMinimo: 0 },
+async function entrarNoJarvis(loginPage: LoginPage, senha = jarvis!.senha) {
+    await loginPage.abrir()
+    await loginPage.entrar({
+        empresa: '000', usuario: jarvis!.login, senha, codigoAutenticador: codigoTotp(jarvis!.segredoTotp),
     })
 }
 
 test.describe('JARVIS', () => {
-    test.skip(!login || !senha || !segredo, 'Defina E2E_JARVIS_LOGIN, E2E_JARVIS_SENHA e E2E_JARVIS_TOTP')
+    test.skip(!jarvis, 'Defina E2E_JARVIS_LOGIN, E2E_JARVIS_SENHA e E2E_JARVIS_TOTP')
     test.use({ storageState: { cookies: [], origins: [] } })
 
-    test('Não deve entrar com senha errada e usuário de empresa não acessa o painel', async ({ page, request }) => {
-        await entrarNoJarvis(page, 'senha-errada')
-        await expect(page.getByText('Código da empresa, usuário ou senha incorretos')).toBeVisible()
+    test('Não deve entrar com senha errada nem abrir o painel para usuário de empresa', async ({ loginPage, jarvisApi, evidencia }) => {
+        await entrarNoJarvis(loginPage, 'senha-errada')
+        await expect(loginPage.credenciaisIncorretas).toBeVisible()
+        await evidencia('01 - Senha recusada')
 
-        const resp = await request.get('/api/jarvis/empresas', { headers })
-        expect(resp.status()).toBe(403)
+        expect((await jarvisApi.listarEmpresas()).status()).toBe(403)
     })
 
-    test('Deve ver a empresa em modo leitura, sem conseguir alterar nada', async ({ page, request }) => {
-        const nome = `Produto da principal ${faker.string.uuid()}`
-        expect((await criarProduto(request, nome)).ok()).toBeTruthy()
+    test('Deve ver a empresa em modo leitura, sem conseguir alterar nada', async ({ page, request, loginPage, menu, jarvisPage, produtosPage, produtosApi, evidencia }) => {
+        const produto = await produtosApi.criar({ nome: `Produto da principal ${sufixo(10)}` })
 
-        await entrarNoJarvis(page)
-        await expect(page.getByRole('heading', { name: 'JARVIS' })).toBeVisible()
-
-        await page.getByRole('button', { name: 'Ver empresa 001' }).click()
-        await expect(page.getByText(/JARVIS — somente leitura: 001/)).toBeVisible()
-
-        await page.getByRole('navigation').getByRole('link', { name: 'Produtos' }).click()
-        // A lista é paginada: busca o produto pelo nome
-        await page.getByPlaceholder('Buscar por nome, código ou código de barras...').fill(nome)
-        await expect(page.getByRole('row').filter({ hasText: nome })).toHaveCount(1)
-
-        const token = await page.evaluate(() => JSON.parse(sessionStorage.getItem('jarvis_visualizacao')!).token)
-        const comToken = { Authorization: `Bearer ${token}` }
-        const escrita = await page.request.post('/api/estoque/produtos', {
-            headers: comToken,
-            data: { nome: 'Não pode', unidadeMedida: 'UN', tipoProduto: 'BEBIDA', precoVenda: 10, estoqueMinimo: 0 },
+        await test.step('Entrar e abrir a empresa', async () => {
+            await entrarNoJarvis(loginPage)
+            await expect(jarvisPage.titulo).toBeVisible()
+            await jarvisPage.verEmpresa(ambiente.empresa)
+            await expect(jarvisPage.faixaSomenteLeitura).toContainText(`somente leitura: ${ambiente.empresa}`)
         })
-        expect(escrita.status()).toBe(403)
-        expect((await page.request.get('/api/admin/tenants', { headers: comToken })).status()).toBe(403)
-        expect((await page.request.get('/api/jarvis/empresas', { headers: comToken })).status()).toBe(403)
 
-        await page.getByRole('button', { name: 'Voltar ao JARVIS' }).click()
-        await expect(page.getByRole('heading', { name: 'Acessos recentes' })).toBeVisible()
-        await expect(page.getByText(new RegExp(`${login} visualizou 001`)).first()).toBeVisible()
+        await test.step('Ver os dados dela', async () => {
+            await menu.ir('Produtos')
+            // A lista é paginada: busca o produto pelo nome
+            await produtosPage.buscar(produto.nome)
+            await expect(produtosPage.linha(produto.nome)).toHaveCount(1)
+            await evidencia('01 - Produtos em modo leitura')
+        })
+
+        await test.step('O servidor recusa gravar e administrar com esse acesso', async () => {
+            const token = await tokenDaVisualizacaoJarvis(page)
+            expect((await new ProdutosApi(request, token).tentarCriar({ nome: 'Não pode' })).status()).toBe(403)
+            expect((await new EmpresasApi(request, token).listar()).status()).toBe(403)
+            expect((await new JarvisApi(request, token).listarEmpresas()).status()).toBe(403)
+        })
+
+        await test.step('Voltar ao painel mostra o acesso registrado', async () => {
+            await jarvisPage.voltar()
+            await expect(jarvisPage.acessosRecentes).toBeVisible()
+            await expect(jarvisPage.acesso(jarvis!.login, ambiente.empresa)).toBeVisible()
+            await evidencia('02 - Acesso registrado')
+        })
     })
 
-    test('Todas as telas devem abrir sem erro, e o modo leitura não pode contaminar as conexões', async ({ page, request }) => {
+    test('Deve abrir todas as telas sem erro, sem o modo leitura contaminar as outras sessões', async ({ page, loginPage, jarvisPage, produtosApi, evidencia }) => {
         test.setTimeout(180_000)
-        const erros: string[] = []
-        page.on('response', r => { if (r.status() >= 500) erros.push(`${r.status()} ${r.url()}`) })
+        const rede = new MonitorDeRede(page)
 
-        await entrarNoJarvis(page)
-        await page.getByRole('button', { name: 'Ver empresa 001' }).click()
-        await expect(page.getByText(/JARVIS — somente leitura/)).toBeVisible()
+        await test.step('Abrir a empresa pelo JARVIS', async () => {
+            await entrarNoJarvis(loginPage)
+            await jarvisPage.verEmpresa(ambiente.empresa)
+            await expect(jarvisPage.faixaSomenteLeitura).toBeVisible()
+        })
 
         for (const tela of TELAS) {
-            await page.goto(tela)
-            await expect(page.getByText(/JARVIS — somente leitura/)).toBeVisible()
-            await page.waitForLoadState('networkidle')
+            await test.step(`Abrir ${tela}`, async () => {
+                await page.goto(tela)
+                await expect(jarvisPage.faixaSomenteLeitura).toBeVisible()
+                // Cada tela busca dados diferentes: só dá para dizer que nenhuma falhou depois que todas responderam
+                await expect.poll(() => rede.silencio()).toBeGreaterThan(500)
+            })
         }
-        expect(erros).toEqual([])
+        expect(rede.errosDoServidor).toEqual([])
+        await evidencia('01 - Última tela em modo leitura')
 
-        // Sessão normal depois da visualização, em paralelo para passar por várias conexões do pool.
-        // Código interno repetido é a corrida conhecida de gerarCodigoInterno; o que não pode
-        // aparecer é a trava de leitura vazando para quem não é o JARVIS.
-        let gravados = 0
-        for (let i = 0; i < 6; i++) {
-            const lote = await Promise.all([1, 2, 3, 4, 5].map(n => criarProduto(request, `Pós JARVIS ${i}-${n} ${faker.string.uuid()}`)))
-            for (const r of lote) {
-                expect(await r.text()).not.toMatch(/read-only/i)
-                if (r.ok()) gravados++
+        await test.step('Uma sessão comum continua gravando depois', async () => {
+            // Em paralelo, para passar por várias conexões do pool. Sem código informado, a recusa por código
+            // repetido é a corrida conhecida de gerarCodigoInterno; o que não pode aparecer é a trava de leitura
+            // vazando para quem não é o JARVIS
+            let gravados = 0
+            for (let lote = 0; lote < 6; lote++) {
+                const respostas = await Promise.all(Array.from({ length: 5 }, () =>
+                    produtosApi.tentarCriar({ nome: `Pós JARVIS ${sufixo(12)}`, codigoInterno: undefined })))
+                for (const resposta of respostas) {
+                    expect(await resposta.text()).not.toMatch(/read-only/i)
+                    if (resposta.ok()) gravados++
+                }
             }
-        }
-        expect(gravados).toBeGreaterThan(0)
+            expect(gravados).toBeGreaterThan(0)
+        })
     })
 })

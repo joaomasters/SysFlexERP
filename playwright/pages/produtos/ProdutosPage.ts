@@ -1,4 +1,5 @@
-import { Page, Locator } from '@playwright/test'
+import type { Page, Locator } from '@playwright/test'
+import { PlanilhaFiscalModal } from './PlanilhaFiscalModal'
 import { ProdutoCadastroPage, type DadosProduto } from './ProdutoCadastroPage'
 import { RelatorioEstoqueModal } from './RelatorioEstoqueModal'
 
@@ -7,21 +8,30 @@ export class ProdutosPage {
     readonly titulo: Locator
     readonly btnNovoProduto: Locator
     readonly btnRelatorio: Locator
+    readonly btnPlanilhaFiscal: Locator
     readonly busca: Locator
     readonly btnLimparBusca: Locator
     readonly tabela: Locator
     readonly cadastro: ProdutoCadastroPage
     readonly relatorio: RelatorioEstoqueModal
+    readonly planilhaFiscal: PlanilhaFiscalModal
+    /** Linhas de produto, sem o cabeçalho. */
+    readonly itens: Locator
+    readonly nenhumCadastrado: Locator
 
     constructor(private readonly page: Page) {
         this.titulo = page.getByRole('heading', { name: 'Produtos', level: 1 })
         this.btnNovoProduto = page.getByRole('button', { name: 'Novo Produto' })
         this.btnRelatorio = page.getByRole('button', { name: 'Relatório de Estoque' })
+        this.btnPlanilhaFiscal = page.getByRole('button', { name: 'Planilha fiscal' })
         this.busca = page.getByRole('searchbox', { name: 'Buscar produtos por nome, código ou código de barras' })
         this.btnLimparBusca = page.getByRole('button', { name: 'Limpar busca' })
         this.tabela = page.getByRole('table')
         this.cadastro = new ProdutoCadastroPage(page)
         this.relatorio = new RelatorioEstoqueModal(page)
+        this.planilhaFiscal = new PlanilhaFiscalModal(page)
+        this.itens = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Editar produto' }) })
+        this.nenhumCadastrado = page.getByText('Nenhum produto cadastrado ainda.')
     }
 
     async abrir() {

@@ -1,140 +1,98 @@
 import { test, expect } from '../../fixtures'
-import type { APIRequestContext } from '@playwright/test'
-import { FISCAL_PRODUTO } from '../../support/produtoFiscal'
+import { sufixo } from '../../support/dados/texto'
 
-/*
- Extrusão (sprint 4): liga e lote de matéria-prima pela tela (lote fora da liga não libera), e no chão
- de fábrica a medição contra a receita e o consumo escolhendo o lote. Liga a indústria (global.spec) e devolve no fim.
- As faixas de composição e de processo são dados de teste digitados aqui; o sistema não traz nenhuma.
-*/
-const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}` }
-const sufixo = Date.now().toString(36).slice(-5).toUpperCase()
-const hoje = new Date().toISOString().slice(0, 10)
-
-let tenantId: number
-let estavaLiberada = false
-const ids: Record<string, number> = {}
-let numeroOP = ''
-
-async function post(request: APIRequestContext, url: string, data: unknown) {
-  const r = await request.post(url, { headers, data })
-  expect(r.ok(), await r.text()).toBeTruthy()
-  return r.json()
-}
-
+// As faixas de composição e de processo são dados de teste: o sistema não traz nenhuma
 test.describe('Extrusão', () => {
-  test.describe.configure({ mode: 'serial' })
+    test('Não deve liberar lote de matéria-prima fora da faixa da liga', async ({ menu, extrusaoPage, fabrica, extrusaoApi, evidencia }) => {
+        const id = sufixo()
+        const liga = { codigo: `L${id}`, descricao: `Liga teste ${id}` }
+        const [loteFora, loteBom] = [`F${id}`, `B${id}`]
+        const tarugo = await fabrica.produto('TARUGO EXT', 'INSUMO')
+        extrusaoApi.limparLigaDepois(liga.codigo)
+        extrusaoApi.bloquearLotesDepois(tarugo.id)
 
-  test.beforeAll(async ({ request }) => {
-    const tenants = await request.get('/api/admin/tenants', { headers })
-    test.skip(!tenants.ok(), 'Usuário de teste não gerencia empresas')
-    const t = (await tenants.json()).find((x: { codigo: string }) => x.codigo === (process.env.E2E_TENANT ?? '001'))
-    tenantId = t.id
-    estavaLiberada = t.moduloIndustrial
-    await request.patch(`/api/admin/tenants/${tenantId}/modulo-industrial`, { headers, data: { habilitado: true } })
-    const meu = await request.get('/api/industrial/chao/meu-apontamento', { headers })
-    if (meu.status() === 200) {
-      const a = await meu.json()
-      await post(request, `/api/industrial/apontamentos/${a.id}/finalizar`, { chave: `limpa-${sufixo}`, quantidadeBoa: 0, quantidadeRefugo: 0, concluirOperacao: false })
-    }
-    ids.tarugo = (await post(request, '/api/estoque/produtos', { ...FISCAL_PRODUTO, nome: `TARUGO EXT ${sufixo}`, unidadeMedida: 'KG', tipoProduto: 'INSUMO', precoVenda: 10 })).id
-  })
+        await test.step('Cadastrar a liga com 0,45% a 0,9% de magnésio', async () => {
+            await menu.abrirInicio()
+            await menu.ir('Extrusão')
+            await extrusaoPage.irPara('Ligas')
+            await extrusaoPage.cadastrarLiga({ ...liga, elemento: 'Mg', minimo: '0.45', maximo: '0.9' })
+            await expect(extrusaoPage.ligaCadastrada(liga.codigo)).toBeVisible()
+        })
 
-  test.afterAll(async ({ request }) => {
-    if (tenantId) await request.patch(`/api/admin/tenants/${tenantId}/modulo-industrial`, { headers, data: { habilitado: estavaLiberada } })
-  })
+        await test.step('Receber um lote fora e um dentro da faixa', async () => {
+            await extrusaoPage.irPara('Lotes de matéria-prima')
+            for (const [numero, mg] of [[loteFora, '0.95'], [loteBom, '0.6']]) {
+                await extrusaoPage.receberLote({
+                    material: tarugo.nome, numero, liga: `${liga.codigo} · ${liga.descricao}`, quantidade: '500', mg,
+                })
+                await expect(extrusaoPage.lote(numero)).toBeVisible()
+            }
+        })
 
-  test('Liga e lotes pela tela: lote fora da faixa não libera', async ({ page }) => {
-    await page.goto('/inicio')
-    await page.getByRole('link', { name: 'Extrusão' }).click()
-    await page.getByRole('button', { name: 'Ligas' }).click()
-    await page.getByRole('button', { name: 'Nova liga' }).click()
-    await page.getByLabel('Código *').fill(`L${sufixo}`)
-    await page.getByLabel('Descrição *').fill(`Liga teste ${sufixo}`)
-    await page.getByLabel('Elemento 1', { exact: true }).fill('Mg')
-    await page.getByLabel('Mínimo do elemento 1').fill('0.45')
-    await page.getByLabel('Máximo do elemento 1').fill('0.9')
-    await page.getByRole('button', { name: 'Salvar' }).click()
-    await expect(page.getByRole('cell', { name: `L${sufixo}` })).toBeVisible()
+        await test.step('O lote fora da liga não pode ser liberado', async () => {
+            await expect(extrusaoPage.lote(loteFora)).toContainText('fora da liga')
+            await expect(extrusaoPage.btnLiberar(loteFora)).toBeDisabled()
+            await evidencia('01 - Lote fora da liga')
+        })
 
-    await page.getByRole('button', { name: 'Lotes de matéria-prima' }).click()
-    for (const [numero, mg] of [[`F${sufixo}`, '0.95'], [`B${sufixo}`, '0.6']]) {
-      await page.getByRole('button', { name: 'Receber lote' }).click()
-      const material = page.getByPlaceholder('Tarugo, lingote...')
-      await material.click()
-      await material.fill(`TARUGO EXT ${sufixo}`)
-      await page.getByRole('option', { name: new RegExp(`TARUGO EXT ${sufixo}`) }).click()
-      await page.getByLabel('Número do lote / corrida *').fill(numero)
-      await page.getByLabel('Liga *').selectOption({ label: `L${sufixo} · Liga teste ${sufixo}` })
-      await page.getByLabel('Quantidade *').fill('500')
-      await page.getByLabel('Mg', { exact: true }).fill(mg)
-      await page.getByRole('button', { name: 'Salvar' }).click()
-      await expect(page.getByRole('row', { name: new RegExp(numero) })).toBeVisible()
-    }
-
-    const fora = page.getByRole('row', { name: new RegExp(`F${sufixo}`) })
-    await expect(fora).toContainText('fora da liga')
-    await expect(fora.getByRole('button', { name: 'Liberar' })).toBeDisabled()
-
-    const bom = page.getByRole('row', { name: new RegExp(`B${sufixo}`) })
-    await bom.getByRole('button', { name: 'Liberar' }).click()
-    await page.getByRole('button', { name: 'Confirmar' }).click()
-    await page.getByRole('button', { name: 'Liberados' }).click()
-    await expect(page.getByRole('row', { name: new RegExp(`B${sufixo}`) })).toContainText('Liberado')
-  })
-
-  test('Chão de fábrica: medição fora da receita e consumo escolhendo o lote', async ({ page, request }) => {
-    const ligas = await (await request.get('/api/industrial/extrusao/ligas', { headers })).json()
-    const liga = ligas.find((l: { codigo: string }) => l.codigo === `L${sufixo}`)
-    const u = await post(request, '/api/industrial/unidades', { codigo: `U${sufixo}`, nome: 'Fábrica' })
-    const s = await post(request, '/api/industrial/setores', { unidadeId: u.id, codigo: 'EXT', nome: 'Extrusão' })
-    const c = await post(request, '/api/industrial/centros', { setorId: s.id, codigo: `C${sufixo}`, nome: `Fornos ${sufixo}` })
-    const tipo = await post(request, '/api/industrial/tipos-maquina', { codigo: `FN${sufixo}`, nome: `Forno ${sufixo}`, categoria: 'FORNO', parametros: [] })
-    await post(request, '/api/industrial/maquinas', { codigo: `M${sufixo}`, descricao: 'Forno de tarugos', tipoMaquinaId: tipo.id, centroTrabalhoId: c.id, parametros: [] })
-    const perfil = await post(request, '/api/estoque/produtos', { ...FISCAL_PRODUTO, nome: `PERFIL EXT ${sufixo}`, unidadeMedida: 'KG', tipoProduto: 'INDUSTRIALIZADO', precoVenda: 10 })
-    await request.put(`/api/industrial/engenharia/fichas/${perfil.id}`, { headers, data: { tipoItem: 'ACABADO', ligaId: liga.id } })
-    await post(request, '/api/industrial/extrusao/receitas', {
-      codigo: `AQ${sufixo}`, descricao: 'Aquecimento', etapa: 'AQUECIMENTO', ligaId: liga.id, tipoMaquinaId: tipo.id,
-      parametros: [{ codigo: 'TEMP', nome: 'Temperatura do tarugo', unidade: '°C', minimo: 460, maximo: 500 }],
+        await test.step('O lote dentro da faixa é liberado', async () => {
+            await extrusaoPage.btnLiberar(loteBom).click()
+            await extrusaoPage.btnConfirmar.click()
+            await extrusaoPage.filtrarLiberados()
+            await expect(extrusaoPage.lote(loteBom)).toContainText('Liberado')
+            await evidencia('02 - Lote liberado')
+        })
     })
-    const bom = await post(request, '/api/industrial/engenharia/boms', { produtoId: perfil.id, quantidadeBase: 1, itens: [{ componenteId: ids.tarugo, quantidade: 1 }] })
-    await post(request, `/api/industrial/engenharia/boms/${bom.id}/ativar`, {})
-    const rot = await post(request, '/api/industrial/engenharia/roteiros', {
-      produtoId: perfil.id, operacoes: [{ sequencia: 10, descricao: 'Aquecer', centroTrabalhoId: c.id, tipoMaquinaId: tipo.id, tempoSetupMin: 0, tempoPorUnidadeMin: 1 }],
+
+    test('Deve avisar medição fora da receita e consumir só de lote liberado', async ({ chaoDeFabricaPage, chaoDeFabricaPage: { apontamento }, fabrica, engenhariaApi, extrusaoApi, ordensApi, evidencia }) => {
+        const { id, centro, tipoMaquina } = await fabrica.centroComMaquina({ nome: 'Forno', categoria: 'FORNO' })
+        const { produto, insumo: tarugo } = await fabrica.produtoFabricado({
+            nome: 'PERFIL EXT', centro, componente: { nome: 'TARUGO EXT', quantidade: 1 },
+            operacao: { descricao: 'Aquecer', tipoMaquinaId: tipoMaquina.id, tempoSetupMin: 0, tempoPorUnidadeMin: 1 },
+        })
+        const liga = await extrusaoApi.criarLiga({ codigo: `L${id}`, descricao: `Liga ${id}`, mgMinimo: 0.45, mgMaximo: 0.9 })
+        await engenhariaApi.definirLiga(produto.id, liga.id)
+        await extrusaoApi.criarReceitaAquecimento({ codigo: `AQ${id}`, ligaId: liga.id, tipoMaquinaId: tipoMaquina.id, minimo: 460, maximo: 500 })
+        const lote = { produtoId: tarugo.id, ligaId: liga.id, quantidade: 500 }
+        await extrusaoApi.receberLote({ ...lote, numero: `F${id}`, mg: 0.95 })
+        await extrusaoApi.liberarLote(await extrusaoApi.receberLote({ ...lote, numero: `B${id}`, mg: 0.6 }))
+        const { ordem: { numero } } = await ordensApi.criarLiberada(produto.id, 10)
+
+        await test.step('Iniciar a operação', async () => {
+            await chaoDeFabricaPage.abrir()
+            await chaoDeFabricaPage.escolherCentro(centro)
+            await chaoDeFabricaPage.iniciar(numero)
+            await expect(apontamento.titulo).toBeVisible()
+        })
+
+        await test.step('Medição acima da receita pede a ação tomada', async () => {
+            await apontamento.abrirMedicao()
+            await apontamento.medicao.parametro(/Temperatura do tarugo/).fill('520')
+            await expect(apontamento.medicao.foraDaFaixa).toBeVisible()
+            await apontamento.medicao.acaoTomada.fill('Tarugo devolvido ao forno')
+            await evidencia('01 - Medição fora da faixa')
+            await apontamento.medicao.btnRegistrar.click()
+            await expect(chaoDeFabricaPage.aviso('Medição registrada FORA da faixa da receita.')).toBeVisible()
+            await apontamento.medicao.btnFechar.click()
+        })
+
+        await test.step('O consumo só oferece o lote liberado, e exige saldo no estoque', async () => {
+            await apontamento.abrirConsumo()
+            await apontamento.consumo.opcao(tarugo.nome).click()
+            await expect(apontamento.consumo.opcao(`B${id}`)).toBeVisible()
+            await expect(apontamento.consumo.opcao(`F${id}`)).toHaveCount(0)
+            await apontamento.consumo.quantidade.fill('5')
+            await apontamento.consumo.btnRegistrar.click()
+            await expect(chaoDeFabricaPage.aviso(/Estoque insuficiente/)).toBeVisible()
+            await evidencia('02 - Consumo recusado sem estoque')
+            await apontamento.consumo.btnFechar.click()
+        })
+
+        await test.step('Finalizar sem produção', async () => {
+            await apontamento.abrirFinalizacao()
+            await apontamento.quantidadeBoa.fill('0')
+            await apontamento.confirmarFinalizacao()
+            await expect(apontamento.titulo).toHaveCount(0)
+        })
     })
-    await post(request, `/api/industrial/engenharia/roteiros/${rot.id}/ativar`, {})
-    const op = await post(request, '/api/industrial/ordens', { produtoId: perfil.id, quantidade: 10, inicioPrevisto: hoje, fimPrevisto: hoje, prioridade: 1 })
-    await post(request, `/api/industrial/ordens/${op.ordem.id}/status`, { status: 'LIBERADA', versao: op.versao })
-    numeroOP = op.ordem.numero
-
-    await page.goto('/industrial/chao')
-    await page.getByLabel('Centro de trabalho').selectOption({ label: `C${sufixo} · Fornos ${sufixo}` })
-    const cartao = page.locator('div', { hasText: numeroOP }).filter({ has: page.getByRole('button', { name: 'Iniciar' }) }).last()
-    await cartao.getByRole('button', { name: 'Iniciar' }).click()
-    await page.getByRole('button', { name: 'Iniciar' }).last().click()
-    await expect(page.getByText('Seu apontamento', { exact: true })).toBeVisible()
-
-    await page.getByRole('button', { name: 'Medição' }).click()
-    await page.getByLabel(/Temperatura do tarugo/).fill('520')
-    await expect(page.getByText(/Fora da faixa da receita/)).toBeVisible()
-    await page.getByLabel('Ação tomada *').fill('Tarugo devolvido ao forno')
-    await page.getByRole('button', { name: 'Registrar medição' }).click()
-    await expect(page.getByText('Medição registrada FORA da faixa da receita.')).toBeVisible()
-    await page.getByRole('button', { name: 'Fechar' }).last().click()
-
-    // o tarugo tem lote liberado: o consumo mostra os lotes e o servidor recusa se não tiver saldo no estoque
-    await page.getByRole('button', { name: 'Material' }).click()
-    await page.getByRole('button', { name: new RegExp(`TARUGO EXT ${sufixo}`) }).click()
-    await expect(page.getByRole('button', { name: new RegExp(`B${sufixo}`) })).toBeVisible()
-    await expect(page.getByRole('button', { name: new RegExp(`F${sufixo}`) })).toHaveCount(0)
-    await page.getByLabel(/Quantidade \(KG\)/).fill('5')
-    await page.getByRole('button', { name: 'Registrar consumo' }).click()
-    await expect(page.getByText(/Estoque insuficiente/)).toBeVisible()
-    await page.getByRole('button', { name: 'Fechar' }).last().click()
-
-    await page.getByRole('button', { name: 'Finalizar' }).first().click()
-    await page.getByLabel(/Quantidade boa/).fill('0')
-    await page.getByRole('button', { name: 'Finalizar' }).last().click()
-    await expect(page.getByText('Seu apontamento', { exact: true })).toHaveCount(0)
-  })
 })

@@ -1,138 +1,120 @@
 import { test, expect } from '../../fixtures'
-import { faker } from '@faker-js/faker'
-import type { APIRequestContext, Page } from '@playwright/test'
+import { CREDENCIAL_VELOCE, type DadosTerminalApi, type MaquininhasApi } from '../../api/maquininhas/MaquininhasApi'
+import { ambiente } from '../../support/ambiente'
+import { sufixo } from '../../support/dados/texto'
 
 // Precisa do backend com PAGAMENTO_VELOCE_URL apontando para support/veloce-falso.mjs
-const falso = process.env.E2E_VELOCE_FALSO
-const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}` }
+const veloce = ambiente.veloceFalso
 
-async function configurarPelaTela(page: Page, senha: string) {
-    await page.goto('/acesso/maquininhas')
-    // O cartão da Veloce: o div mais interno que tem o nome e o botão Configurar
-    const cartao = page.locator('div')
-        .filter({ has: page.getByText('Veloce Smart TEF', { exact: true }) })
-        .filter({ has: page.getByRole('button', { name: 'Configurar' }) })
-        .last()
-    await cartao.getByRole('button', { name: 'Configurar' }).click()
+// O simulador aprova ou nega 1,5 s depois da cobrança
+const RESPOSTA_DA_VELOCE = { timeout: 15_000 }
 
-    const ativo = page.getByLabel('Adquirente ativa nesta empresa')
-    if (!(await ativo.isChecked())) await ativo.check()
-    await page.locator('input[type="email"]').fill('integracao@loja.com')
-    await page.locator('input[type="password"]').fill(senha)
-    await page.getByPlaceholder('00.000.000/0000-00').fill('28.803.350/0001-05')
-    await page.getByRole('button', { name: 'Salvar' }).click()
-    await expect(page.getByText('Veloce Smart TEF atualizado.')).toBeVisible()
-    return cartao
-}
-
-async function criarMaquininha(request: APIRequestContext, token = 'EOIVM', aceitaPix = false) {
-    const resp = await request.post('/api/maquininhas/terminais', {
-        headers,
-        data: {
-            nome: `Smart Sicredi ${faker.string.alphanumeric(5)}`, provedor: 'VELOCE', modoIntegracao: 'API_NUVEM',
-            identificadorDispositivo: token, aceitaDebito: true, aceitaCredito: true, maxParcelas: 6, aceitaPix, ativo: true,
-        },
-    })
-    expect(resp.ok()).toBeTruthy()
-    return (await resp.json()).id as number
-}
-
-/** Comanda aberta com um item, para ter venda com saldo a pagar. */
-async function abrirVenda(request: APIRequestContext) {
-    const usuarioId = JSON.parse(Buffer.from(process.env.E2E_TOKEN!.split('.')[1], 'base64url').toString()).usuarioId
-    let caixa = await request.get(`/api/pdv/caixa/aberto?operadorId=${usuarioId}`, { headers })
-    if (!caixa.ok()) caixa = await request.post('/api/pdv/caixa/abrir?valorAbertura=100', { headers })
-    const produtos = await (await request.get('/api/estoque/produtos', { headers })).json()
-    const produto = produtos.find((p: { nome: string }) => p.nome.toUpperCase() === 'PICANHA')
-    const venda = await (await request.post('/api/pdv/vendas/abrir', { headers, data: { caixaId: (await caixa.json()).id } })).json()
-    await request.post(`/api/pdv/vendas/${venda.id}/itens`, {
-        headers, data: { produtoId: produto.id, quantidade: 1, tipoEntrada: 'MANUAL' },
-    })
-    return venda.id as number
-}
-
-async function cobrar(request: APIRequestContext, terminalId: number, vendaId: number, valor: number, tipo = 'CREDITO', parcelas = 2) {
-    const resp = await request.post('/api/pagamento/transacoes', { headers, data: { terminalId, vendaId, tipo, parcelas, valor } })
-    expect(resp.ok()).toBeTruthy()
-    return resp.json()
-}
-
-const consultar = async (request: APIRequestContext, id: number) =>
-    (await (await request.get(`/api/pagamento/transacoes/${id}`, { headers })).json())
+const criarMaquininha = async (maquininhasApi: MaquininhasApi, dados: Partial<DadosTerminalApi> = {}) =>
+    (await maquininhasApi.criarTerminal({
+        nome: `Smart Sicredi ${sufixo()}`, provedor: 'VELOCE', modoIntegracao: 'API_NUVEM', identificadorDispositivo: 'EOIVM', ...dados,
+    })).id
 
 test.describe('Maquininha Veloce Smart TEF', () => {
-    test.skip(!falso, 'Defina E2E_VELOCE_FALSO com o endereço do support/veloce-falso.mjs')
-    test.describe.configure({ mode: 'serial' })
+    test.skip(!veloce, 'Defina E2E_VELOCE_FALSO com o endereço do support/veloce-falso.mjs')
+    // Um de cada vez: a credencial é uma por empresa, e o simulador só guarda a última cobrança. Nenhum depende do anterior
+    test.describe.configure({ mode: 'default' })
 
-    test('Deve recusar senha errada no teste de conexão e aceitar a certa', async ({ page }) => {
-        let cartao = await configurarPelaTela(page, 'errada')
-        await cartao.getByRole('button', { name: 'Testar conexão' }).click()
-        await expect(cartao.getByText(/Senha incorreta/)).toBeVisible()
-
-        cartao = await configurarPelaTela(page, 'Senha#123456')
-        await cartao.getByRole('button', { name: 'Testar conexão' }).click()
-        await expect(cartao.getByText(/CNPJ 28803350000105 liberado/)).toBeVisible()
+    test.beforeEach(async ({ maquininhasApi }) => {
+        test.skip(await maquininhasApi.veloceAtiva(), 'A empresa já usa a Veloce, e trocar a credencial não tem volta')
     })
 
-    test('Deve mandar a cobrança para a maquininha e aprovar pelo aviso da Veloce', async ({ request }) => {
-        const terminalId = await criarMaquininha(request)
-        const vendaId = await abrirVenda(request)
+    test('Deve recusar senha errada no teste de conexão e aceitar a certa', async ({ maquininhasPage, maquininhasApi, toast, evidencia }) => {
+        await maquininhasApi.restaurarVeloceDepois()
+        const cartao = maquininhasPage.adquirente('Veloce Smart TEF')
+        await maquininhasPage.abrir()
 
-        const t = await cobrar(request, terminalId, vendaId, 10)
-        expect(t.status).toBe('PENDENTE')
-
-        const enviado = (await (await request.get(`${falso}/ultimo`)).json()).pagamento
-        expect(enviado).toMatchObject({ token: 'EOIVM', cnpj: '28803350000105', tipo: 1, parcelas: '2', indice: 0, pedido: vendaId })
-        expect(enviado.url_retorno).toMatch(/\/api\/pagamento\/webhook\/veloce\?tenant=001$/)
-
-        // O aviso da Veloce chega no webhook e a transação aprova sem esperar a consulta do PDV
-        await expect.poll(async () => (await (await request.get(`${falso}/ultimo`)).json()).aviso?.status, { timeout: 15_000 }).toBe(200)
-        await expect.poll(async () => (await consultar(request, t.id)).status, { timeout: 15_000 }).toBe('APROVADA')
-        const aprovada = await consultar(request, t.id)
-        expect(aprovada).toMatchObject({ nsu: '882342', autorizacao: '076442', bandeira: 'MASTERCARD' })
+        for (const [passo, senha, resultado] of [
+            ['01 - Senha recusada', 'errada', /Senha incorreta/],
+            ['02 - Conexão aceita', CREDENCIAL_VELOCE.senha, /CNPJ 28803350000105 liberado/],
+        ] as const) {
+            await test.step(passo, async () => {
+                await maquininhasPage.configurar('Veloce Smart TEF')
+                await maquininhasPage.configuracaoVeloce.salvar({ ...CREDENCIAL_VELOCE, senha })
+                await expect(maquininhasPage.configuracaoVeloce.senha).toBeHidden()
+                await expect(toast.comMensagem('Veloce Smart TEF atualizado.')).not.toHaveCount(0)
+                await maquininhasPage.testarConexao('Veloce Smart TEF')
+                await expect(cartao).toContainText(resultado)
+                await evidencia(passo)
+            })
+        }
     })
 
-    test('Deve cobrar PIX na maquininha só quando ela aceita PIX', async ({ request }) => {
-        const vendaId = await abrirVenda(request)
+    test('Deve mandar a cobrança para a maquininha e aprovar pelo aviso da Veloce', async ({ maquininhasApi, pdvApi, transacoesApi, simuladoresApi }) => {
+        await maquininhasApi.ativarVeloce()
+        const terminalId = await criarMaquininha(maquininhasApi)
+        const { vendaId } = await pdvApi.abrirVendaComItem()
 
-        const semPix = await criarMaquininha(request)
-        const recusa = await request.post('/api/pagamento/transacoes', {
-            headers, data: { terminalId: semPix, vendaId, tipo: 'PIX', parcelas: 1, valor: 10 },
+        const transacao = await transacoesApi.cobrar({ terminalId, vendaId, tipo: 'CREDITO', parcelas: 2, valor: 10 })
+        expect(transacao.status).toBe('PENDENTE')
+
+        await test.step('A Veloce recebe a cobrança com o endereço do aviso', async () => {
+            const { pagamento } = await simuladoresApi.ultimoDaVeloce(veloce!)
+            expect(pagamento).toMatchObject({
+                token: 'EOIVM', cnpj: CREDENCIAL_VELOCE.cnpj, tipo: 1, parcelas: '2', indice: 0, pedido: vendaId,
+            })
+            expect(pagamento.url_retorno).toMatch(new RegExp(`/api/pagamento/webhook/veloce\\?tenant=${ambiente.empresa}$`))
         })
-        expect(recusa.status()).toBe(422)
 
-        const comPix = await criarMaquininha(request, 'EOIVM', true)
-        const t = await cobrar(request, comPix, vendaId, 10, 'PIX', 1)
-        expect(t.status).toBe('PENDENTE')
-        const enviado = (await (await request.get(`${falso}/ultimo`)).json()).pagamento
-        expect(enviado).toMatchObject({ tipo: 3, parcelas: '1', token: 'EOIVM' })
-
-        await expect.poll(async () => (await consultar(request, t.id)).status, { timeout: 15_000 }).toBe('APROVADA')
-        expect((await consultar(request, t.id)).tipo).toBe('PIX')
+        await test.step('O aviso aprova a transação sem esperar a consulta do PDV', async () => {
+            await expect.poll(async () => (await simuladoresApi.ultimoDaVeloce(veloce!)).aviso?.status, RESPOSTA_DA_VELOCE).toBe(200)
+            await expect.poll(() => transacoesApi.buscar(transacao.id), RESPOSTA_DA_VELOCE)
+                .toMatchObject({ status: 'APROVADA', nsu: '882342', autorizacao: '076442', bandeira: 'MASTERCARD' })
+        })
     })
 
-    test('Deve mostrar a recusa do cartão', async ({ request }) => {
-        const terminalId = await criarMaquininha(request)
-        const t = await cobrar(request, terminalId, await abrirVenda(request), 10.13, 'DEBITO', 1)
+    test('Deve cobrar PIX na maquininha só quando ela aceita PIX', async ({ maquininhasApi, pdvApi, transacoesApi, simuladoresApi }) => {
+        await maquininhasApi.ativarVeloce()
+        const { vendaId } = await pdvApi.abrirVendaComItem()
+        const pix = { vendaId, tipo: 'PIX', parcelas: 1, valor: 10 } as const
 
-        await expect.poll(async () => (await consultar(request, t.id)).status, { timeout: 15_000 }).toBe('NEGADA')
-        expect((await consultar(request, t.id)).mensagem).toContain('Saldo insuficiente')
+        await test.step('Recusar na maquininha que não aceita PIX', async () => {
+            const recusa = await transacoesApi.tentarCobrar({ ...pix, terminalId: await criarMaquininha(maquininhasApi) })
+            expect(recusa.status()).toBe(422)
+        })
+
+        await test.step('Aprovar na que aceita', async () => {
+            const transacao = await transacoesApi.cobrar({ ...pix, terminalId: await criarMaquininha(maquininhasApi, { aceitaPix: true }) })
+            expect(transacao.status).toBe('PENDENTE')
+            const { pagamento } = await simuladoresApi.ultimoDaVeloce(veloce!)
+            expect(pagamento).toMatchObject({ tipo: 3, parcelas: '1', token: 'EOIVM' })
+            await expect.poll(() => transacoesApi.buscar(transacao.id), RESPOSTA_DA_VELOCE)
+                .toMatchObject({ status: 'APROVADA', tipo: 'PIX' })
+        })
     })
 
-    test('Deve cancelar a cobrança que ainda espera o cartão', async ({ request }) => {
-        const terminalId = await criarMaquininha(request)
-        const t = await cobrar(request, terminalId, await abrirVenda(request), 9.99)
+    test('Deve mostrar a recusa do cartão', async ({ maquininhasApi, pdvApi, transacoesApi }) => {
+        await maquininhasApi.ativarVeloce()
+        const terminalId = await criarMaquininha(maquininhasApi)
+        const { vendaId } = await pdvApi.abrirVendaComItem()
 
-        const resp = await request.post(`/api/pagamento/transacoes/${t.id}/cancelar`, { headers })
-        expect(resp.ok()).toBeTruthy()
-        expect((await resp.json()).status).toBe('CANCELADA')
+        // No simulador, valor final ,13 é negado
+        const transacao = await transacoesApi.cobrar({ terminalId, vendaId, tipo: 'DEBITO', parcelas: 1, valor: 10.13 })
+        await expect.poll(() => transacoesApi.buscar(transacao.id), RESPOSTA_DA_VELOCE)
+            .toMatchObject({ status: 'NEGADA', mensagem: expect.stringContaining('Saldo insuficiente') })
     })
 
-    test('Deve explicar quando o token da maquininha não existe na Veloce', async ({ request }) => {
-        const terminalId = await criarMaquininha(request, 'ERRADO')
-        const t = await cobrar(request, terminalId, await abrirVenda(request), 10)
+    test('Deve cancelar a cobrança que ainda espera o cartão', async ({ maquininhasApi, pdvApi, transacoesApi }) => {
+        await maquininhasApi.ativarVeloce()
+        const terminalId = await criarMaquininha(maquininhasApi)
+        const { vendaId } = await pdvApi.abrirVendaComItem()
 
-        expect(t.status).toBe('ERRO')
-        expect(t.mensagem).toContain('Dispositivos')
+        // No simulador, 9,99 fica esperando o cartão
+        const transacao = await transacoesApi.cobrar({ terminalId, vendaId, tipo: 'CREDITO', parcelas: 2, valor: 9.99 })
+        expect((await transacoesApi.cancelar(transacao.id)).status).toBe('CANCELADA')
+    })
+
+    test('Deve explicar quando o token da maquininha não existe na Veloce', async ({ maquininhasApi, pdvApi, transacoesApi }) => {
+        await maquininhasApi.ativarVeloce()
+        const terminalId = await criarMaquininha(maquininhasApi, { identificadorDispositivo: 'ERRADO' })
+        const { vendaId } = await pdvApi.abrirVendaComItem()
+
+        const transacao = await transacoesApi.cobrar({ terminalId, vendaId, tipo: 'CREDITO', parcelas: 2, valor: 10 })
+        expect(transacao.status).toBe('ERRO')
+        expect(transacao.mensagem).toContain('Dispositivos')
     })
 })
