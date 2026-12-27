@@ -1,4 +1,4 @@
-import { Page, Locator } from '@playwright/test'
+import type { Page, Locator } from '@playwright/test'
 
 // Toasts do react-hot-toast (role="status")
 export class Toast {

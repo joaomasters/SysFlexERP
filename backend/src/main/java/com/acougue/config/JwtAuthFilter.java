@@ -45,7 +45,20 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     // token antigo — segue sem autenticar, cai no 401
                 }
                 // Usuário ou empresa desativados depois do login perdem o acesso (ver ValidadorSessao)
-                if (usuario != null && validadorSessao.sessaoAtiva(usuario)) {
+                boolean ativa;
+                try {
+                    ativa = usuario != null && validadorSessao.sessaoAtiva(usuario);
+                } catch (ValidadorSessao.SessaoIndisponivelException e) {
+                    // Banco sem responder: 503 (tente de novo), nunca 401 — o 401 faz o PDV deslogar
+                    logger.warn("Sessão não conferida, banco indisponível: " + e.getCause());
+                    res.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                    res.setHeader("Retry-After", "5");
+                    res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    res.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                    res.getWriter().write("{\"message\":\"O sistema está instável por alguns instantes. Tente de novo; você continua logado.\"}");
+                    return;
+                }
+                if (ativa) {
                     String caminho = req.getRequestURI().substring(req.getContextPath().length());
                     if (!RestricaoJarvis.permitido(usuario, req.getMethod(), caminho)) {
                         res.setStatus(HttpServletResponse.SC_FORBIDDEN);

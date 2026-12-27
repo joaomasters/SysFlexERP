@@ -1,4 +1,4 @@
-import { Page, Locator } from '@playwright/test'
+import type { Page, Locator } from '@playwright/test'
 import type { TipoProduto } from './ProdutoCadastroPage'
 
 // Modal "Relatório de Estoque" aberto pela tela de Produtos (RelatorioEstoqueModal do frontend)
