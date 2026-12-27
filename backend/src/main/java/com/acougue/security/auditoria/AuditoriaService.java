@@ -47,11 +47,13 @@ public class AuditoriaService {
         }
     }
 
+    /** As ações do SUPER_ADMIN só aparecem para outro SUPER_ADMIN, qualquer que seja o filtro pedido. */
     public List<LogAuditoria> listar(LocalDate inicio, LocalDate fim, String modulo, String acao, Long usuarioId) {
         LocalDateTime desde = inicio != null ? inicio.atStartOfDay() : LocalDateTime.now().minusDays(7).toLocalDate().atStartOfDay();
         LocalDateTime ate   = fim    != null ? fim.atTime(LocalTime.MAX) : LocalDateTime.now();
         String moduloFiltro = (modulo == null || modulo.isBlank()) ? null : modulo;
         String acaoFiltro   = (acao == null || acao.isBlank()) ? null : acao;
-        return repo.buscarComFiltros(desde, ate, moduloFiltro, acaoFiltro, usuarioId);
+        return repo.buscarComFiltros(desde, ate, moduloFiltro, acaoFiltro, usuarioId,
+                ContextoUsuario.atual().isSuperAdmin());
     }
 }
