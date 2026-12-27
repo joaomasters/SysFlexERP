@@ -31,4 +31,9 @@ public interface PagamentoVendaRepository extends JpaRepository<PagamentoVenda, 
         @Param("inicio") LocalDateTime inicio,
         @Param("fim") LocalDateTime fim
     );
+
+    /** Pagamentos das vendas FECHADAS do período, com a venda (formas de pagamento, troco, bandeiras). */
+    @Query("SELECT p FROM PagamentoVenda p JOIN FETCH p.venda v " +
+           "WHERE v.status = 'FECHADA' AND v.dataVenda BETWEEN :inicio AND :fim")
+    List<PagamentoVenda> pagamentosDasFechadas(@Param("inicio") LocalDateTime inicio, @Param("fim") LocalDateTime fim);
 }

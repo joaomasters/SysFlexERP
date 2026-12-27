@@ -92,4 +92,16 @@ public interface VendaRepository extends JpaRepository<Venda, Long> {
             @Param("inicio") LocalDateTime inicio,
             @Param("fim") LocalDateTime fim
     );
+
+    /** Vendas fechadas por mês: [ano, mes, quantidade, total]. */
+    @Query("SELECT YEAR(v.dataVenda), MONTH(v.dataVenda), COUNT(v), COALESCE(SUM(v.total), 0) FROM Venda v " +
+           "WHERE v.status = 'FECHADA' AND v.dataVenda BETWEEN :inicio AND :fim " +
+           "GROUP BY YEAR(v.dataVenda), MONTH(v.dataVenda)")
+    List<Object[]> totaisPorMes(@Param("inicio") LocalDateTime inicio, @Param("fim") LocalDateTime fim);
+
+    /** Compras fechadas por cliente no intervalo: [clienteId, nome, compras, total, primeira, ultima]. */
+    @Query("SELECT c.id, c.nome, COUNT(v), COALESCE(SUM(v.total), 0), MIN(v.dataVenda), MAX(v.dataVenda) " +
+           "FROM Venda v JOIN v.cliente c " +
+           "WHERE v.status = 'FECHADA' AND v.dataVenda BETWEEN :inicio AND :fim GROUP BY c.id, c.nome")
+    List<Object[]> comprasPorCliente(@Param("inicio") LocalDateTime inicio, @Param("fim") LocalDateTime fim);
 }

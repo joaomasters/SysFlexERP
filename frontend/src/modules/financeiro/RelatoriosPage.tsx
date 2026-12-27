@@ -17,9 +17,14 @@ import MargemTipoRelatorio from './relatorios/MargemTipoRelatorio'
 import OperadoresRelatorio from './relatorios/OperadoresRelatorio'
 import FechamentosCaixaRelatorio from './relatorios/FechamentosCaixaRelatorio'
 import InadimplenciaRelatorio from './relatorios/InadimplenciaRelatorio'
+import FormasPagamentoRelatorio from './relatorios/FormasPagamentoRelatorio'
+import ComparativoMensalRelatorio from './relatorios/ComparativoMensalRelatorio'
+import ClientesRelatorio from './relatorios/ClientesRelatorio'
+import DescontosCancelamentosRelatorio from './relatorios/DescontosCancelamentosRelatorio'
+import ProdutosParadosRelatorio from './relatorios/ProdutosParadosRelatorio'
 import { periodoPadrao } from './relatorios/PainelRelatorio'
 
-type Grupo = 'Vendas e desempenho' | 'Produtos e margem' | 'Caixa e operadores' | 'Estoque' | 'Compras' | 'Financeiro'
+type Grupo = 'Vendas e desempenho' | 'Produtos e margem' | 'Clientes' | 'Caixa e operadores' | 'Estoque' | 'Compras' | 'Financeiro'
 
 interface Opcao {
   id: string
@@ -40,6 +45,12 @@ interface Opcao {
 const OPCOES: Opcao[] = [
   { id: 'desempenho', grupo: 'Vendas e desempenho', titulo: 'Desempenho (vendas, margem e fluxo de caixa)', modulo: 'RELATORIOS',
     render: () => <DesempenhoRelatorio /> },
+  { id: 'comparativo-mensal', grupo: 'Vendas e desempenho', titulo: 'Comparativo mensal (mês a mês e ano a ano)', modulo: 'RELATORIOS',
+    render: () => <ComparativoMensalRelatorio /> },
+  { id: 'formas-pagamento', grupo: 'Vendas e desempenho', titulo: 'Formas de pagamento, bandeiras e parcelas', modulo: 'RELATORIOS',
+    render: () => <FormasPagamentoRelatorio /> },
+  { id: 'descontos-cancelamentos', grupo: 'Vendas e desempenho', titulo: 'Descontos e cancelamentos', modulo: 'RELATORIOS',
+    render: () => <DescontosCancelamentosRelatorio /> },
   { id: 'horarios', grupo: 'Vendas e desempenho', titulo: 'Vendas por horário e dia da semana', modulo: 'RELATORIOS',
     render: () => <HorariosRelatorio /> },
   { id: 'comissoes', grupo: 'Vendas e desempenho', titulo: 'Comissões', modulo: 'COMISSOES',
@@ -49,6 +60,8 @@ const OPCOES: Opcao[] = [
     render: () => <CurvaAbcRelatorio /> },
   { id: 'margem-tipo', grupo: 'Produtos e margem', titulo: 'Margem por tipo de produto', modulo: 'RELATORIOS',
     render: () => <MargemTipoRelatorio /> },
+  { id: 'produtos-parados', grupo: 'Produtos e margem', titulo: 'Produtos parados (sem giro)', modulo: 'RELATORIOS',
+    render: () => <ProdutosParadosRelatorio /> },
 
   // Mostram quem operou: só para quem vê a identificação dos usuários (o backend também exige)
   { id: 'operadores', grupo: 'Caixa e operadores', titulo: 'Vendas por operador (descontos e cancelamentos)', modulo: 'RELATORIOS',
@@ -68,6 +81,9 @@ const OPCOES: Opcao[] = [
   { id: 'compras-fornecedor', grupo: 'Compras', titulo: 'Compras por fornecedor', modulo: 'RECEBIMENTO',
     render: () => <ComprasFornecedorRelatorio /> },
 
+  { id: 'clientes', grupo: 'Clientes', titulo: 'Clientes: ranking, frequência e quem parou de comprar', modulo: 'RELATORIOS',
+    render: () => <ClientesRelatorio /> },
+
   { id: 'inadimplencia', grupo: 'Financeiro', titulo: 'Contas a receber — inadimplência', modulo: 'RELATORIOS',
     render: () => <InadimplenciaRelatorio /> },
   { id: 'contas-pagar-posicao', grupo: 'Financeiro', titulo: 'Contas a pagar — posição em aberto', modulo: 'RELATORIOS',
@@ -78,7 +94,7 @@ const OPCOES: Opcao[] = [
     render: () => <HistoricoPagamentosModal embedded tipo="receber" /> },
 ]
 
-const ORDEM_GRUPOS: Grupo[] = ['Vendas e desempenho', 'Produtos e margem', 'Caixa e operadores', 'Estoque', 'Compras', 'Financeiro']
+const ORDEM_GRUPOS: Grupo[] = ['Vendas e desempenho', 'Produtos e margem', 'Clientes', 'Caixa e operadores', 'Estoque', 'Compras', 'Financeiro']
 
 export default function RelatoriosPage() {
   const { podeVer, podeVerIdentificacao, isSuperAdmin } = usePermissao()
@@ -102,7 +118,7 @@ export default function RelatoriosPage() {
           <select
             value={atual?.id ?? ''}
             onChange={e => setParams({ relatorio: e.target.value }, { replace: true })}
-            className={`${baseInputClass} max-w-lg`}
+            className={`${baseInputClass} w-full sm:max-w-lg`}
           >
             {ORDEM_GRUPOS.map(grupo => {
               const itens = disponiveis.filter(o => o.grupo === grupo)

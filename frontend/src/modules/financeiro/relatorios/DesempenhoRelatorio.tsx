@@ -5,7 +5,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { api } from '@/shared/api/axios'
 import { formatBRL, formatWeightDisplay } from '@/shared/utils/mask'
 import { Card, Table, THead, TH, TBody, TR, TD } from '@/shared/components/ui'
-import PainelRelatorio, { periodoPadrao, dataBR, Indicador, BarraPercentual, FiltroData, pct } from './PainelRelatorio'
+import PainelRelatorio, { periodoPadrao, dataBR, Indicador, BarraPercentual, FiltroData, pct, nomeForma } from './PainelRelatorio'
 import { dataISO } from '@/shared/utils/data'
 import { COR_GRAFICO } from '@/config/tema'
 
@@ -25,12 +25,6 @@ const fmt = formatBRL
 const formatoCompacto = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 })
 const valorCompacto = (n: number) => formatoCompacto.format(Number(n))
 
-const rotuloForma: Record<string, string> = {
-  DINHEIRO: 'Dinheiro', PIX: 'PIX', DEBITO: 'Cartão de débito', CREDITO: 'Cartão de crédito',
-  CARTAO_DEBITO: 'Cartão de débito', CARTAO_CREDITO: 'Cartão de crédito', FIADO: 'Fiado / a prazo',
-  VOUCHER: 'Voucher (vale-alimentação/refeição)', CHEQUE: 'Cheque',
-}
-const nomeForma = (f: string) => rotuloForma[f] ?? f
 
 const isoLocal = dataISO
 

@@ -43,4 +43,21 @@ public interface ItensVendaRepository extends JpaRepository<ItensVenda, Long> {
            "WHERE i.venda.dataVenda BETWEEN :inicio AND :fim AND i.venda.status = 'FECHADA' " +
            "GROUP BY i.venda.operadorId")
     List<Object[]> descontosPorOperador(@Param("inicio") LocalDateTime inicio, @Param("fim") LocalDateTime fim);
+
+    /** Última venda FECHADA de cada produto (todo o histórico): [produtoId, dataVenda]. */
+    @Query("SELECT i.produto.id, MAX(i.venda.dataVenda) FROM ItensVenda i " +
+           "WHERE i.venda.status = 'FECHADA' GROUP BY i.produto.id")
+    List<Object[]> ultimaVendaPorProduto();
+
+    /** Itens com desconto nas vendas fechadas: [produtoId, nome, dataVenda, descontoItem]. */
+    @Query("SELECT i.produto.id, i.produto.nome, i.venda.dataVenda, i.descontoItem FROM ItensVenda i " +
+           "WHERE i.venda.dataVenda BETWEEN :inicio AND :fim AND i.venda.status = 'FECHADA' " +
+           "AND i.descontoItem > 0")
+    List<Object[]> itensComDesconto(@Param("inicio") LocalDateTime inicio, @Param("fim") LocalDateTime fim);
+
+    /** Custo das vendas fechadas por mês: [ano, mes, custo]. */
+    @Query("SELECT YEAR(i.venda.dataVenda), MONTH(i.venda.dataVenda), COALESCE(SUM(i.custoItem * i.quantidade), 0) " +
+           "FROM ItensVenda i WHERE i.venda.dataVenda BETWEEN :inicio AND :fim AND i.venda.status = 'FECHADA' " +
+           "GROUP BY YEAR(i.venda.dataVenda), MONTH(i.venda.dataVenda)")
+    List<Object[]> custoPorMes(@Param("inicio") LocalDateTime inicio, @Param("fim") LocalDateTime fim);
 }

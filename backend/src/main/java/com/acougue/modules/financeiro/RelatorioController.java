@@ -20,6 +20,7 @@ public class RelatorioController {
 
     private final RelatorioService relatorioService;
     private final IndicadoresService indicadores;
+    private final RelatoriosGerenciaisService gerenciais;
 
     @ExigirPermissao(modulo = Modulo.RELATORIOS, acao = Acao.VER)
     @GetMapping("/vendas")
@@ -106,5 +107,45 @@ public class RelatorioController {
     @GetMapping("/inadimplencia")
     public ResponseEntity<IndicadoresDTO.Inadimplencia> inadimplencia() {
         return ResponseEntity.ok(indicadores.inadimplencia(LocalDate.now()));
+    }
+
+    // ── Relatórios gerenciais (RelatoriosGerenciaisService) ────
+
+    @ExigirPermissao(modulo = Modulo.RELATORIOS, acao = Acao.VER)
+    @GetMapping("/formas-pagamento")
+    public ResponseEntity<RelatoriosGerenciaisDTO.FormasPagamento> formasPagamento(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fim) {
+        return ResponseEntity.ok(gerenciais.formasPagamento(inicio.atStartOfDay(), fim.atTime(LocalTime.MAX)));
+    }
+
+    @ExigirPermissao(modulo = Modulo.RELATORIOS, acao = Acao.VER)
+    @GetMapping("/produtos-parados")
+    public ResponseEntity<RelatoriosGerenciaisDTO.ProdutosParados> produtosParados(
+            @RequestParam(defaultValue = "30") int dias) {
+        return ResponseEntity.ok(gerenciais.produtosParados(dias, LocalDate.now()));
+    }
+
+    @ExigirPermissao(modulo = Modulo.RELATORIOS, acao = Acao.VER)
+    @GetMapping("/clientes")
+    public ResponseEntity<RelatoriosGerenciaisDTO.Clientes> clientes(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fim) {
+        return ResponseEntity.ok(gerenciais.clientes(inicio.atStartOfDay(), fim.atTime(LocalTime.MAX), LocalDate.now()));
+    }
+
+    @ExigirPermissao(modulo = Modulo.RELATORIOS, acao = Acao.VER)
+    @GetMapping("/descontos-cancelamentos")
+    public ResponseEntity<RelatoriosGerenciaisDTO.DescontosCancelamentos> descontosCancelamentos(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fim) {
+        return ResponseEntity.ok(gerenciais.descontosCancelamentos(inicio.atStartOfDay(), fim.atTime(LocalTime.MAX)));
+    }
+
+    @ExigirPermissao(modulo = Modulo.RELATORIOS, acao = Acao.VER)
+    @GetMapping("/comparativo-mensal")
+    public ResponseEntity<RelatoriosGerenciaisDTO.ComparativoMensal> comparativoMensal(
+            @RequestParam(defaultValue = "12") int meses) {
+        return ResponseEntity.ok(gerenciais.comparativoMensal(meses, LocalDate.now()));
     }
 }

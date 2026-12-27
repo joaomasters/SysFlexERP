@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Printer } from 'lucide-react'
-import { Card, Button } from '@/shared/components/ui'
+import { Card, Button, Table, THead, TH, TBody, TR, TD, EmptyState } from '@/shared/components/ui'
 import { dataISO } from '@/shared/utils/data'
 
 interface Props {
@@ -129,3 +129,135 @@ export function BarraPercentual({ valor, tom = 'bg-primary-500' }: { valor: numb
 }
 
 export const pct = (v: number) => `${(v ?? 0).toFixed(1).replace('.', ',')}%`
+
+const rotuloForma: Record<string, string> = {
+  DINHEIRO: 'Dinheiro', PIX: 'PIX', DEBITO: 'Cartão de débito', CREDITO: 'Cartão de crédito',
+  CARTAO_DEBITO: 'Cartão de débito', CARTAO_CREDITO: 'Cartão de crédito', FIADO: 'Fiado / a prazo',
+  VOUCHER: 'Voucher (vale-alimentação/refeição)', CHEQUE: 'Cheque', CONVENIO: 'Convênio',
+}
+/** Nome da forma de pagamento para exibição. */
+export const nomeForma = (f: string) => rotuloForma[f] ?? f
+
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+/** "dez/26" */
+export const nomeMes = (ano: number, mes: number) => `${MESES[mes - 1]}/${String(ano).slice(-2)}`
+
+/** Data e hora curtas: "26/12/2026 14:05". */
+export const dataHoraBR = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—'
+
+/** "▲ 12,3%" verde / "▼ 4,0%" vermelho; sem base, "—". inverter: quando subir é ruim (descontos, cancelamentos). */
+export function Variacao({ valor, inverter = false }: { valor?: number | null; inverter?: boolean }) {
+  if (valor == null) return <span className="text-gray-400">—</span>
+  const sobe = valor > 0.05, desce = valor < -0.05
+  const bom = inverter ? desce : sobe
+  const ruim = inverter ? sobe : desce
+  const cor = bom ? 'text-success-600' : ruim ? 'text-danger-600' : 'text-gray-500'
+  return (
+    <span className={`tabular-nums whitespace-nowrap ${cor}`}>
+      {sobe ? '▲' : desce ? '▼' : '='} {pct(Math.abs(valor))}
+    </span>
+  )
+}
+
+export interface Coluna<T> {
+  titulo: string
+  valor: (linha: T) => ReactNode
+  align?: 'left' | 'right'
+  className?: string
+  /** Não aparece no cartão do celular (detalhe secundário). */
+  ocultarNoCelular?: boolean
+}
+
+/**
+ * Tabela que vira lista de cartões no celular: no computador (md+) e na impressão é a tabela
+ * de sempre; em tela estreita cada linha é um cartão com a 1ª coluna como título e as demais
+ * em pares rótulo/valor — sem rolagem lateral.
+ */
+export function TabelaResponsiva<T>({ colunas, linhas, chave, vazio, rodape, destaque }: {
+  colunas: Coluna<T>[]
+  linhas: T[]
+  chave: (linha: T) => string | number
+  vazio?: string
+  /** Linha de total, uma célula por coluna (null = vazia). */
+  rodape?: (ReactNode | null)[]
+  /** Classe extra da linha/cartão (ex.: realçar uma linha). */
+  destaque?: (linha: T) => string | undefined
+}) {
+  const [primeira, ...resto] = colunas
+  return (
+    <Card padding="none" className="overflow-hidden print:border print:shadow-none">
+      {/* Computador e impressão */}
+      <div className="hidden md:block print:block">
+        <Table>
+          <THead>
+            <tr>{colunas.map(c => <TH key={c.titulo} align={c.align}>{c.titulo}</TH>)}</tr>
+          </THead>
+          <TBody>
+            {linhas.map(l => (
+              <TR key={chave(l)} className={destaque?.(l) ?? ''}>
+                {colunas.map(c => (
+                  <TD key={c.titulo} align={c.align} className={`${c.align === 'right' ? 'tabular-nums' : ''} ${c.className ?? ''}`}>
+                    {c.valor(l)}
+                  </TD>
+                ))}
+              </TR>
+            ))}
+            {rodape && linhas.length > 0 && (
+              <TR className="bg-gray-50 font-semibold">
+                {colunas.map((c, i) => (
+                  <TD key={c.titulo} align={c.align} className="tabular-nums">{rodape[i]}</TD>
+                ))}
+              </TR>
+            )}
+          </TBody>
+        </Table>
+      </div>
+
+      {/* Celular */}
+      <ul className="md:hidden print:hidden divide-y divide-gray-100">
+        {linhas.map(l => (
+          <li key={chave(l)} className={`px-4 py-3 ${destaque?.(l) ?? ''}`}>
+            <div className="font-medium text-gray-900 text-sm break-words">{primeira.valor(l)}</div>
+            <dl className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2">
+              {resto.filter(c => !c.ocultarNoCelular).map(c => (
+                <div key={c.titulo} className="min-w-0">
+                  <dt className="text-[11px] text-gray-500 leading-tight">{c.titulo}</dt>
+                  <dd className="text-sm text-gray-900 tabular-nums break-words">{c.valor(l)}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+        {rodape && linhas.length > 0 && (
+          <li className="px-4 py-3 bg-gray-50">
+            <div className="font-semibold text-gray-900 text-sm">{rodape[0] ?? 'Total'}</div>
+            <dl className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2">
+              {resto.map((c, i) => (c.ocultarNoCelular || rodape[i + 1] == null ? null : (
+                <div key={c.titulo} className="min-w-0">
+                  <dt className="text-[11px] text-gray-500 leading-tight">{c.titulo}</dt>
+                  <dd className="text-sm font-semibold tabular-nums">{rodape[i + 1]}</dd>
+                </div>
+              )))}
+            </dl>
+          </li>
+        )}
+      </ul>
+
+      {linhas.length === 0 && <EmptyState>{vazio ?? 'Nada para mostrar no período.'}</EmptyState>}
+    </Card>
+  )
+}
+
+/** Título de seção dentro do relatório. */
+export function Secao({ titulo, children, acao }: { titulo: string; children: ReactNode; acao?: ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm sm:text-base font-semibold text-gray-700">{titulo}</h3>
+        {acao}
+      </div>
+      {children}
+    </section>
+  )
+}
