@@ -8,6 +8,7 @@ import TicketsSaidaRelatorio from './TicketsSaidaRelatorio'
 import { usePaginacao } from '@/shared/hooks/usePaginacao'
 import type { BadgeTone } from '@/shared/components/ui'
 import { hojeISO } from '@/shared/utils/data'
+import { usePermissao } from '@/shared/hooks/usePermissao'
 
 const hoje = hojeISO()
 const seteDiasAtras = hojeISO(-7)
@@ -22,6 +23,7 @@ const acaoConfig: Record<string, { label: string; tone: BadgeTone; icone: typeof
 const selectClass = 'border border-gray-300 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary-500'
 
 export default function AuditoriaPage() {
+  const { sessao } = usePermissao()
   const [aba, setAba] = useState<'acoes' | 'tickets'>('acoes')
   const [filtroInicio, setFiltroInicio]     = useState(seteDiasAtras)
   const [filtroFim, setFiltroFim]           = useState(hoje)
@@ -39,6 +41,8 @@ export default function AuditoriaPage() {
     queryKey: ['usuarios'],
     queryFn: () => api.get('/usuarios').then(r => r.data),
   })
+  // O backend só devolve as ações do SUPER_ADMIN para outro SUPER_ADMIN; aqui ele sai também do filtro
+  const usuariosFiltro = sessao?.superAdmin ? usuarios : usuarios.filter(u => !u.perfil?.superAdmin)
 
   const { data: logs = [], isLoading } = useQuery<LogAuditoria[]>({
     queryKey: ['auditoria', filtroInicio, filtroFim, filtroModulo, filtroAcao, filtroUsuarioId],
@@ -97,7 +101,7 @@ export default function AuditoriaPage() {
         <Field label="Usuário">
           <select value={filtroUsuarioId} onChange={e => setFiltroUsuarioId(e.target.value)} className={`${selectClass} min-w-[160px]`}>
             <option value="">Todos</option>
-            {usuarios.map(u => <option key={u.id} value={u.id}>{u.nome}</option>)}
+            {usuariosFiltro.map(u => <option key={u.id} value={u.id}>{u.nome}</option>)}
           </select>
         </Field>
       </Card>
