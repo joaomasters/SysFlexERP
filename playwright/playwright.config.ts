@@ -36,8 +36,10 @@ export default defineConfig({
     // Relativo a este arquivo, não à pasta de onde o comando roda. O globalSetup grava aqui
     storageState: path.resolve(import.meta.dirname, '.auth/user.json'),
 
-    /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
-    trace: 'on-first-retry',
+    // Evidências da falha no relatório: linha do tempo, screenshot e vídeo
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+    video: 'retain-on-failure',
 
     // O backend responde as validações no idioma do navegador
     locale: 'pt-BR',

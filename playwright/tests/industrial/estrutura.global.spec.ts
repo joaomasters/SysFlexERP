@@ -1,108 +1,85 @@
 import { test, expect } from '../../fixtures'
-import type { APIRequestContext } from '@playwright/test'
+import { sufixo } from '../../support/dados/texto'
 
-/*
- Estrutura industrial (sprint 1). Libera os módulos industriais da empresa inteira, por isso é um
- *.global.spec (roda depois dos outros, ver playwright.config.ts) e devolve como estava no fim.
- O usuário de teste precisa ser o super admin da empresa principal (quem gerencia as empresas).
-*/
-const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}` }
-const sufixo = Date.now().toString(36).slice(-5).toUpperCase()
-
-let tenantId: number
-let estavaLiberada = false
-
-async function liberar(request: APIRequestContext, habilitado: boolean) {
-  const r = await request.patch(`/api/admin/tenants/${tenantId}/modulo-industrial`, { headers, data: { habilitado } })
-  expect(r.ok(), await r.text()).toBeTruthy()
-}
-
+// Libera os módulos industriais da empresa inteira: por isso é um *.global.spec
 test.describe('Estrutura industrial', () => {
-  test.describe.configure({ mode: 'serial' })
+    test('Não deve mostrar o menu nem liberar a API para empresa sem indústria', async ({ menu, empresasApi, estruturaApi, evidencia }) => {
+        await empresasApi.definirIndustria(false)
 
-  test.beforeAll(async ({ request }) => {
-    const tenants = await request.get('/api/admin/tenants', { headers })
-    test.skip(!tenants.ok(), 'Usuário de teste não gerencia empresas')
-    const t = (await tenants.json()).find((x: { codigo: string }) => x.codigo === (process.env.E2E_TENANT ?? '001'))
-    tenantId = t.id
-    estavaLiberada = t.moduloIndustrial
-  })
+        expect((await estruturaApi.listarUnidades()).status()).toBe(403)
+        await menu.abrirInicio()
+        await expect(menu.link('Estrutura industrial')).toHaveCount(0)
+        await evidencia('01 - Menu sem a indústria')
+    })
 
-  test.afterAll(async ({ request }) => {
-    if (tenantId) await liberar(request, estavaLiberada)
-  })
+    test('Deve cadastrar unidade, setor e centro de trabalho pela tela', async ({ menu, estruturaIndustrialPage, estruturaApi, evidencia }) => {
+        const id = sufixo()
+        // O sistema grava os códigos em maiúsculas
+        estruturaApi.limparDepois('unidades', `FAB-${id}`)
+        estruturaApi.limparDepois('setores', `EXT-${id}`)
+        estruturaApi.limparDepois('centros', `CT-${id}`)
 
-  test('Empresa sem indústria não vê o menu nem acessa a API', async ({ page, request }) => {
-    await liberar(request, false)
-    expect((await request.get('/api/industrial/unidades', { headers })).status()).toBe(403)
-    await page.goto('/inicio')
-    await expect(page.getByRole('link', { name: 'Estrutura industrial' })).toHaveCount(0)
-  })
+        await test.step('Unidade', async () => {
+            await menu.abrirInicio()
+            await menu.ir('Estrutura industrial')
+            await expect(estruturaIndustrialPage.titulo).toBeVisible()
+            await estruturaIndustrialPage.cadastrarUnidade({ codigo: `fab-${id}`, nome: `Fábrica ${id}` })
+            await estruturaIndustrialPage.buscar(id)
+            await expect(estruturaIndustrialPage.cadastrado(`FAB-${id}`)).toBeVisible()
+        })
 
-  test('Cadastra unidade, setor e centro pela tela', async ({ page, request }) => {
-    await liberar(request, true)
-    await page.goto('/inicio')
-    await page.getByRole('link', { name: 'Estrutura industrial' }).click()
-    await expect(page.getByRole('heading', { name: 'Estrutura industrial' })).toBeVisible()
+        await test.step('Setor', async () => {
+            await estruturaIndustrialPage.irPara('Setores')
+            await estruturaIndustrialPage.cadastrarSetor({ unidade: `FAB-${id} · Fábrica ${id}`, codigo: `ext-${id}`, nome: `Extrusão ${id}` })
+            await estruturaIndustrialPage.buscar(id)
+            await expect(estruturaIndustrialPage.cadastrado(`Extrusão ${id}`)).toBeVisible()
+        })
 
-    await page.getByRole('button', { name: 'Nova unidade' }).click()
-    await page.getByLabel('Código *').fill(`fab-${sufixo}`)
-    await page.getByLabel('Nome *').fill(`Fábrica ${sufixo}`)
-    await page.getByRole('button', { name: 'Salvar' }).click()
-    await expect(page.getByRole('cell', { name: `FAB-${sufixo}` })).toBeVisible()
+        await test.step('Centro de trabalho', async () => {
+            await estruturaIndustrialPage.irPara('Centros de trabalho')
+            await estruturaIndustrialPage.cadastrarCentro({
+                setor: `Extrusão ${id} (Fábrica ${id})`, codigo: `ct-${id}`, nome: `Prensa ${id}`, custoHora: '180',
+            })
+            await estruturaIndustrialPage.buscar(id)
+            await expect(estruturaIndustrialPage.cadastrado(`Prensa ${id}`)).toBeVisible()
+            await evidencia('01 - Centro cadastrado')
+        })
+    })
 
-    await page.getByRole('button', { name: 'Setores' }).click()
-    await page.getByRole('button', { name: 'Novo setor' }).click()
-    await page.getByLabel('Unidade *').selectOption({ label: `FAB-${sufixo} · Fábrica ${sufixo}` })
-    await page.getByLabel('Código *').fill(`ext-${sufixo}`)
-    await page.getByLabel('Nome *').fill(`Extrusão ${sufixo}`)
-    await page.getByRole('button', { name: 'Salvar' }).click()
-    await expect(page.getByRole('cell', { name: `Extrusão ${sufixo}` })).toBeVisible()
+    test('Deve pedir os parâmetros do tipo da máquina e recusar valor fora da faixa', async ({ estruturaIndustrialPage, fabrica, estruturaApi, evidencia }) => {
+        const { id, unidade, setor, centro } = await fabrica.centro()
+        await estruturaApi.criarTipoMaquina({
+            codigo: `FORNO-${id}`, nome: `Forno ${id}`, categoria: 'FORNO',
+            parametros: [{ codigo: 'TEMP_MAX', nome: 'Temperatura máxima', unidade: '°C', tipoValor: 'NUMERO', minimo: 0, maximo: 650, obrigatorio: true }],
+        })
+        estruturaApi.limparMaquinaDepois(`F-${id}`)
+        const temperatura = estruturaIndustrialPage.campo('Temperatura máxima (°C) *')
 
-    await page.getByRole('button', { name: 'Centros de trabalho' }).click()
-    await page.getByRole('button', { name: 'Novo centro de trabalho' }).click()
-    await page.getByLabel('Setor *').selectOption({ label: `Extrusão ${sufixo} (Fábrica ${sufixo})` })
-    await page.getByLabel('Código *').fill(`ct-${sufixo}`)
-    await page.getByLabel('Nome *').fill(`Prensa ${sufixo}`)
-    await page.getByLabel('Custo por hora (R$)').fill('180')
-    await page.getByRole('button', { name: 'Salvar' }).click()
-    await expect(page.getByRole('cell', { name: `Prensa ${sufixo}` })).toBeVisible()
-  })
+        await test.step('Recusar temperatura acima da faixa', async () => {
+            await estruturaIndustrialPage.abrirMaquinas()
+            await estruturaIndustrialPage.preencherMaquina({
+                codigo: `f-${id}`, descricao: `Forno de tarugos ${id}`, tipo: `Forno ${id}`,
+                centro: `${centro.nome} (${setor.nome} · ${unidade.nome})`,
+            })
+            await expect(temperatura).toBeVisible()
+            await temperatura.fill('700')
+            await estruturaIndustrialPage.btnSalvar.click()
+            await expect(estruturaIndustrialPage.aviso(/Temperatura máxima fora da faixa permitida/)).toBeVisible()
+            await evidencia('01 - Fora da faixa')
+        })
 
-  test('Máquina mostra os parâmetros do tipo e recusa valor fora da faixa', async ({ page, request }) => {
-    await liberar(request, true)
-    const tipo = await (await request.post('/api/industrial/tipos-maquina', {
-      headers,
-      data: {
-        codigo: `forno-${sufixo}`, nome: `Forno ${sufixo}`, categoria: 'FORNO',
-        parametros: [{ codigo: 'TEMP_MAX', nome: 'Temperatura máxima', unidade: '°C', tipoValor: 'NUMERO', minimo: 0, maximo: 650, obrigatorio: true }],
-      },
-    })).json()
-    expect(tipo.id).toBeTruthy()
+        await test.step('Aceitar dentro da faixa', async () => {
+            await temperatura.fill('550')
+            await estruturaIndustrialPage.btnSalvar.click()
+            await estruturaIndustrialPage.buscar(`F-${id}`)
+            await expect(estruturaIndustrialPage.linha(`F-${id}`)).toContainText('Disponível')
+        })
 
-    await page.goto('/industrial/estrutura?aba=maquinas')
-    await page.getByRole('button', { name: 'Nova máquina' }).click()
-    await page.getByLabel('Código *').fill(`f-${sufixo}`)
-    await page.getByLabel('Descrição *').fill(`Forno de tarugos ${sufixo}`)
-    await page.getByLabel('Tipo de máquina *').selectOption({ label: `Forno ${sufixo}` })
-    await page.getByLabel('Centro de trabalho *').selectOption({ label: `Prensa ${sufixo} (Extrusão ${sufixo} · Fábrica ${sufixo})` })
-
-    const temperatura = page.getByLabel('Temperatura máxima (°C) *')
-    await expect(temperatura).toBeVisible()
-    await temperatura.fill('700')
-    await page.getByRole('button', { name: 'Salvar' }).click()
-    await expect(page.getByText(/Temperatura máxima fora da faixa permitida/)).toBeVisible()
-
-    await temperatura.fill('550')
-    await page.getByRole('button', { name: 'Salvar' }).click()
-    const linha = page.getByRole('row', { name: new RegExp(`F-${sufixo}`) })
-    await expect(linha).toContainText('Disponível')
-
-    // Manutenção pela tela de operação: muda o status e aparece no histórico
-    await linha.getByRole('button', { name: 'Operação' }).click()
-    await page.getByLabel('Novo status').selectOption({ label: 'Em manutenção' })
-    await page.getByLabel('Motivo').fill('Troca de resistência')
-    await page.getByRole('button', { name: 'Aplicar' }).click()
-    await expect(page.getByText('Disponível → Em manutenção:')).toBeVisible()
-  })
+        await test.step('Colocar em manutenção aparece no histórico', async () => {
+            await estruturaIndustrialPage.abrirOperacao(`F-${id}`)
+            await estruturaIndustrialPage.operacaoMaquina.mudarStatus('Em manutenção', 'Troca de resistência')
+            await expect(estruturaIndustrialPage.operacaoMaquina.mudancaNoHistorico('Disponível', 'Em manutenção')).toBeVisible()
+            await evidencia('02 - Máquina em manutenção')
+        })
+    })
 })

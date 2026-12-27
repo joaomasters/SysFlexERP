@@ -1,4 +1,4 @@
-import { Page, Locator } from '@playwright/test'
+import type { Page, Locator } from '@playwright/test'
 
 // Espelha TIPOS_PRODUTO de frontend/src/types/produto.ts (mesma ordem do formulário)
 export const TIPOS_PRODUTO = [
@@ -36,6 +36,9 @@ export interface DadosProduto {
     validadeDias?: string
     // Aba fiscal (obrigatória para salvar). Padrão: NCM 02013000 e CSOSN 102; semFiscal deixa em branco.
     ncm?: string
+    cest?: string
+    cfop?: string
+    origem?: string
     csosn?: string
     semFiscal?: boolean
 }
@@ -57,6 +60,12 @@ export class ProdutoCadastroPage {
     readonly estoqueAtual: Locator
     readonly marca: Locator
     readonly validadeDias: Locator
+    readonly margem: Locator
+    readonly ncm: Locator
+    readonly cest: Locator
+    readonly cfop: Locator
+    readonly origem: Locator
+    readonly csosn: Locator
     readonly btnCancelar: Locator
     readonly btnSalvar: Locator
 
@@ -76,12 +85,23 @@ export class ProdutoCadastroPage {
         this.estoqueAtual = page.locator('input[name="estoqueAtual"]')
         this.marca = page.locator('input[name="marca"]')
         this.validadeDias = page.locator('input[name="validadePadraoDias"]')
+        // Só este campo não tem name: usa o id
+        this.margem = page.locator('#produto-margem')
+        this.ncm = page.locator('input[name="ncm"]')
+        this.cest = page.locator('input[name="cest"]')
+        this.cfop = page.locator('input[name="cfop"]')
+        this.origem = page.locator('select[name="origem"]')
+        this.csosn = page.locator('select[name="csosn"]')
         this.btnCancelar = page.getByRole('button', { name: 'Cancelar', exact: true })
         this.btnSalvar = page.getByRole('button', { name: 'Salvar Produto' })
     }
 
     async abrir() {
         await this.page.goto('/produtos/novo')
+    }
+
+    async abrirEdicao(produtoId: number) {
+        await this.page.goto(`/produtos/${produtoId}/editar`)
     }
 
     titulo(texto: 'Novo Produto' | 'Editar Produto'): Locator {
@@ -111,8 +131,11 @@ export class ProdutoCadastroPage {
         if (dados.validadeDias) await this.validadeDias.fill(dados.validadeDias)
         if (!dados.semFiscal) {
             await this.abaFiscal.click()
-            await this.page.locator('input[name="ncm"]').fill(dados.ncm ?? '02013000')
-            await this.page.locator('select[name="csosn"]').selectOption(dados.csosn ?? '102')
+            await this.ncm.fill(dados.ncm ?? '02013000')
+            if (dados.cest) await this.cest.fill(dados.cest)
+            if (dados.cfop) await this.cfop.fill(dados.cfop)
+            if (dados.origem) await this.origem.selectOption(dados.origem)
+            await this.csosn.selectOption(dados.csosn ?? '102')
             await this.abaBasico.click()
         }
     }

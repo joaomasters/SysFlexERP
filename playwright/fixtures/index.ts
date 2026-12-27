@@ -1,22 +1,16 @@
-import { test as base } from '@playwright/test'
-import { Toast } from '../components/Toast'
-import { ConfirmDialog } from '../components/ConfirmDialog'
-import { ProdutosPage } from '../pages/produtos/ProdutosPage'
-import { ProdutosApi } from '../api/estoque/produtos/ProdutosApi'
+import { mergeTests } from '@playwright/test'
+import { test as acesso } from './acesso'
+import { test as assistente } from './assistente'
+import { test as estoque } from './estoque'
+import { test as financeiro } from './financeiro'
+import { test as fiscal } from './fiscal'
+import { test as industrial } from './industrial'
+import { test as jarvis } from './jarvis'
+import { test as pagamento } from './pagamento'
+import { test as pdv } from './pdv'
 
-type Fixtures = {
-    toast: Toast
-    confirmDialog: ConfirmDialog
-    produtosPage: ProdutosPage
-    produtosApi: ProdutosApi
-}
-
-// Os testes importam `test` daqui e recebem as páginas prontas como parâmetro
-export const test = base.extend<Fixtures>({
-    toast: async ({ page }, use) => use(new Toast(page)),
-    confirmDialog: async ({ page }, use) => use(new ConfirmDialog(page)),
-    produtosPage: async ({ page }, use) => use(new ProdutosPage(page)),
-    produtosApi: async ({ request }, use) => use(new ProdutosApi(request)),
-})
+// Os testes importam `test` daqui e recebem páginas e APIs prontas como parâmetro.
+// Fixture nova entra no arquivo do módulo dela
+export const test = mergeTests(acesso, assistente, estoque, financeiro, fiscal, industrial, jarvis, pagamento, pdv)
 
 export { expect } from '@playwright/test'
