@@ -36,7 +36,8 @@ class AuditoriaServiceTest {
     }
 
     private void autenticarComo(Long id, String nome, String perfil) {
-        UsuarioAutenticado usuario = new UsuarioAutenticado(id, "login.teste", nome, perfil, false, Collections.emptyMap());
+        UsuarioAutenticado usuario = new UsuarioAutenticado(id, "login.teste", nome, perfil,
+                "SUPER_ADMIN".equals(perfil), Collections.emptyMap());
         SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(usuario, null));
     }
 
@@ -85,13 +86,14 @@ class AuditoriaServiceTest {
     @DisplayName("listar: sem período informado, usa os últimos 7 dias até agora")
     void listarUsaPeriodoPadraoDeSeteDias() {
         service = new AuditoriaService(repo);
-        when(repo.buscarComFiltros(any(), any(), any(), any(), any())).thenReturn(List.of());
+        when(repo.buscarComFiltros(any(), any(), any(), any(), any(), anyBoolean())).thenReturn(List.of());
+        autenticarComo(2L, "Claudinea", "ADMIN");
 
         service.listar(null, null, null, null, null);
 
         ArgumentCaptor<LocalDateTime> inicioCaptor = ArgumentCaptor.forClass(LocalDateTime.class);
         ArgumentCaptor<LocalDateTime> fimCaptor    = ArgumentCaptor.forClass(LocalDateTime.class);
-        verify(repo).buscarComFiltros(inicioCaptor.capture(), fimCaptor.capture(), isNull(), isNull(), isNull());
+        verify(repo).buscarComFiltros(inicioCaptor.capture(), fimCaptor.capture(), isNull(), isNull(), isNull(), eq(false));
 
         assertThat(inicioCaptor.getValue().toLocalDate()).isEqualTo(LocalDate.now().minusDays(7));
         assertThat(fimCaptor.getValue()).isAfter(LocalDateTime.now().minusMinutes(1));
@@ -101,10 +103,33 @@ class AuditoriaServiceTest {
     @DisplayName("listar: filtros em branco viram null pra não restringir a busca")
     void listarTransformaFiltrosEmBrancoEmNull() {
         service = new AuditoriaService(repo);
-        when(repo.buscarComFiltros(any(), any(), any(), any(), any())).thenReturn(List.of());
+        when(repo.buscarComFiltros(any(), any(), any(), any(), any(), anyBoolean())).thenReturn(List.of());
+        autenticarComo(2L, "Claudinea", "ADMIN");
 
         service.listar(LocalDate.now(), LocalDate.now(), "  ", "", 5L);
 
-        verify(repo).buscarComFiltros(any(), any(), isNull(), isNull(), eq(5L));
+        verify(repo).buscarComFiltros(any(), any(), isNull(), isNull(), eq(5L), eq(false));
+    }
+
+    @Test
+    @DisplayName("listar: ADMIN não recebe as ações do SUPER_ADMIN, nem filtrando pelo id dele")
+    void listarEscondeSuperAdminDosOutrosUsuarios() {
+        service = new AuditoriaService(repo);
+        autenticarComo(2L, "Claudinea", "ADMIN");
+
+        service.listar(null, null, null, null, 1L);
+
+        verify(repo).buscarComFiltros(any(), any(), isNull(), isNull(), eq(1L), eq(false));
+    }
+
+    @Test
+    @DisplayName("listar: SUPER_ADMIN continua vendo todas as ações")
+    void listarMostraTudoParaSuperAdmin() {
+        service = new AuditoriaService(repo);
+        autenticarComo(1L, "Master SysFlex", "SUPER_ADMIN");
+
+        service.listar(null, null, null, null, null);
+
+        verify(repo).buscarComFiltros(any(), any(), isNull(), isNull(), isNull(), eq(true));
     }
 }
